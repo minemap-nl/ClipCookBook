@@ -56,6 +56,14 @@ const FilmstripScrubber = ({ videoRef, onCapture, onCancel }: { videoRef: React.
     const [isDragging, setIsDragging] = useState(false);
     const [startX, setStartX] = useState(0);
     const [scrollLeft, setScrollLeft] = useState(0);
+    const [selectedIndex, setSelectedIndex] = useState(0);
+    const selectedIndexRef = React.useRef(0);
+    const frameCountRef = React.useRef(15);
+
+    useEffect(() => {
+        frameCountRef.current = frames.length || 15;
+        selectedIndexRef.current = selectedIndex;
+    }, [frames.length, selectedIndex]);
 
     useEffect(() => {
         let isMounted = true;
@@ -130,7 +138,14 @@ const FilmstripScrubber = ({ videoRef, onCapture, onCancel }: { videoRef: React.
 
         const percentage = container.scrollLeft / maxScroll;
         const clampedPct = Math.max(0, Math.min(1, percentage));
-        videoRef.current.currentTime = clampedPct * videoRef.current.duration;
+
+        const frameCount = frameCountRef.current;
+        if (!videoRef.current.duration || frameCount <= 1) return;
+        const idx = Math.round(clampedPct * (frameCount - 1));
+        const time = (videoRef.current.duration / frameCount) * idx;
+        setSelectedIndex(idx);
+        selectedIndexRef.current = idx;
+        videoRef.current.currentTime = time;
     };
 
     const handleMouseDown = (e: React.MouseEvent) => {
@@ -153,8 +168,87 @@ const FilmstripScrubber = ({ videoRef, onCapture, onCancel }: { videoRef: React.
         e.preventDefault();
         const x = e.pageX - scrollRef.current.offsetLeft;
         const walk = (x - startX) * 1.5; // Scroll speed multiplier
-        scrollRef.current.scrollLeft = scrollLeft - walk;
+        scrollRef.current.scrollLeft = scrollRef.current.scrollLeft - walk;
     };
+
+    const thumbWidth = 84;
+
+    const seekToIndex = React.useCallback((idx: number) => {
+        const scroller = scrollRef.current;
+        const video = videoRef.current;
+        const frameCount = frameCountRef.current;
+        if (!scroller || !video || frameCount <= 0) return;
+        if (!video.duration || !isFinite(video.duration)) return;
+
+        const clampedIdx = Math.max(0, Math.min(frameCount - 1, idx));
+        setSelectedIndex(clampedIdx);
+        selectedIndexRef.current = clampedIdx;
+
+        const maxScroll = scroller.scrollWidth - scroller.clientWidth;
+        const pct = frameCount <= 1 ? 0 : clampedIdx / (frameCount - 1);
+        if (maxScroll > 0) scroller.scrollLeft = maxScroll * pct;
+
+        const time = (video.duration / frameCount) * clampedIdx;
+        video.currentTime = time;
+    }, []);
+
+    // Keyboard: ArrowLeft/ArrowRight = frame +/- (with press-and-hold after a short delay)
+    const zoomHoldTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+    const zoomHoldIntervalRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
+    const keyHoldDirRef = React.useRef<-1 | 1 | null>(null);
+
+    useEffect(() => {
+        if (loading || frames.length === 0) return;
+
+        const clearHold = () => {
+            if (zoomHoldTimeoutRef.current) clearTimeout(zoomHoldTimeoutRef.current);
+            if (zoomHoldIntervalRef.current) clearInterval(zoomHoldIntervalRef.current);
+            zoomHoldTimeoutRef.current = null;
+            zoomHoldIntervalRef.current = null;
+            keyHoldDirRef.current = null;
+        };
+
+        const stepByDir = (dir: -1 | 1) => {
+            const frameCount = frameCountRef.current;
+            if (frameCount <= 1) return;
+            const next = selectedIndexRef.current + dir;
+            seekToIndex(next);
+        };
+
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            e.preventDefault();
+
+            const dir: -1 | 1 = e.key === 'ArrowRight' ? 1 : -1;
+            if (keyHoldDirRef.current !== dir) {
+                keyHoldDirRef.current = dir;
+                stepByDir(dir);
+            }
+
+            if (zoomHoldTimeoutRef.current) clearTimeout(zoomHoldTimeoutRef.current);
+            if (zoomHoldIntervalRef.current) clearInterval(zoomHoldIntervalRef.current);
+
+            zoomHoldTimeoutRef.current = setTimeout(() => {
+                zoomHoldIntervalRef.current = setInterval(() => {
+                    if (keyHoldDirRef.current === dir) stepByDir(dir);
+                }, 90);
+            }, 650);
+        };
+
+        const onKeyUp = (e: KeyboardEvent) => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            const dir: -1 | 1 = e.key === 'ArrowRight' ? 1 : -1;
+            if (keyHoldDirRef.current === dir) clearHold();
+        };
+
+        window.addEventListener('keydown', onKeyDown, { passive: false });
+        window.addEventListener('keyup', onKeyUp);
+        return () => {
+            clearHold();
+            window.removeEventListener('keydown', onKeyDown as any);
+            window.removeEventListener('keyup', onKeyUp);
+        };
+    }, [loading, frames.length, seekToIndex]);
 
     return (
         <div style={{ textAlign: 'center', padding: '15px', backgroundColor: '#F9FBF9', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
@@ -182,8 +276,11 @@ const FilmstripScrubber = ({ videoRef, onCapture, onCancel }: { videoRef: React.
                         onMouseUp={handleMouseUp}
                         onMouseMove={handleMouseMove}
                         style={{
-                            display: 'flex', overflowX: 'auto', scrollSnapType: 'none',
-                            padding: '0 50%',
+                            display: 'flex',
+                            overflowX: 'auto',
+                            scrollSnapType: 'x mandatory',
+                            paddingLeft: thumbWidth / 2,
+                            paddingRight: thumbWidth / 2,
                             scrollbarWidth: 'none', // hide scrollbar Firefox
                             msOverflowStyle: 'none', // hide scrollbar IE
                             cursor: isDragging ? 'grabbing' : 'grab',
@@ -194,15 +291,37 @@ const FilmstripScrubber = ({ videoRef, onCapture, onCancel }: { videoRef: React.
                             div::-webkit-scrollbar { display: none; }
                         `}</style>
                         {frames.map((src, i) => (
-                            <SafeImg
+                            <div
                                 key={i}
-                                url={src}
-                                alt="frame"
-                                draggable={false} // Prevent default browser image drag
-                                style={{ height: '60px', width: 'auto', flexShrink: 0, objectFit: 'cover', opacity: 0.8, pointerEvents: 'none' }}
-                            />
+                                style={{
+                                    width: thumbWidth,
+                                    height: 60,
+                                    flexShrink: 0,
+                                    scrollSnapAlign: 'center',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    borderRadius: 6,
+                                    border: i === selectedIndex ? '2px solid var(--primary-color)' : '2px solid transparent',
+                                    boxSizing: 'border-box',
+                                }}
+                            >
+                                <SafeImg
+                                    url={src}
+                                    alt="frame"
+                                    draggable={false} // Prevent default browser image drag
+                                    onClick={() => seekToIndex(i)}
+                                    style={{ height: '100%', width: '100%', objectFit: 'cover', opacity: i === selectedIndex ? 1 : 0.75, pointerEvents: 'auto', cursor: 'pointer', borderRadius: 4 }}
+                                />
+                            </div>
                         ))}
                     </div>
+                </div>
+            )}
+
+            {!loading && (
+                <div style={{ marginTop: 10, color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                    Frame: {selectedIndex + 1} / {frames.length}
                 </div>
             )}
 
@@ -746,6 +865,11 @@ export default function ReceptDetail() {
                                                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
                                                         <SafeImg url={recipe.originalThumbnail} onClick={() => { setSourceImage(recipe.originalThumbnail); setEditThumbnail(recipe.originalThumbnail); }} style={{ width: '50px', height: '50px', objectFit: 'cover', borderRadius: '4px', cursor: 'pointer', border: sourceImage === recipe.originalThumbnail ? '3px solid var(--primary-color)' : '1px solid var(--border-color)' }} title={isNL ? 'Originele Omslagfoto' : 'Original Cover Photo'} />
                                                         <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)' }}>{isNL ? 'Origineel' : 'Original'}</span>
+                                                        {recipe.originalThumbnail?.includes('ai-cover-') && (
+                                                            <span style={{ fontSize: '0.65rem', color: 'var(--primary-color)', fontWeight: 700 }}>
+                                                                {isNL ? 'AI aanbevolen' : 'AI recommended'}
+                                                            </span>
+                                                        )}
                                                     </div>
                                                 )}
 
@@ -753,6 +877,11 @@ export default function ReceptDetail() {
                                                 {editSuggestedThumbnails.length > 0 && editSuggestedThumbnails.map((url, idx) => (
                                                     <div key={`sug-${idx}`} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', position: 'relative' }}>
                                                         <SafeImg url={url} onClick={() => { setSourceImage(url); setEditThumbnail(url); }} style={{ width: '50px', height: '50px', objectFit: 'cover', borderRadius: '4px', cursor: 'pointer', border: sourceImage === url ? '3px solid var(--primary-color)' : '1px solid var(--border-color)' }} title={isNL ? `Suggestie ${idx + 1}` : `Suggestion ${idx + 1}`} />
+                                                        {url?.includes('ai-cover-') && (
+                                                            <span style={{ position: 'absolute', left: '6px', top: '-4px', backgroundColor: 'rgba(0,0,0,0.65)', color: 'white', fontSize: '0.6rem', padding: '2px 6px', borderRadius: '999px', fontWeight: 700 }}>
+                                                                {isNL ? 'AI' : 'AI'}
+                                                            </span>
+                                                        )}
                                                         <button 
                                                             onClick={(e) => {
                                                                 e.stopPropagation();

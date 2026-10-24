@@ -8,12 +8,13 @@ import { isAiProcessingEnabled } from '@/lib/process-method';
 import { canonicalSourceUrl, normalizeSourceUrl } from '@/lib/normalize-source-url';
 import { getSafeFetchUrl, safeFetch } from '@/lib/safe-url';
 import { findExistingRecipeBySourceUrl } from '@/lib/find-recipe-by-source-url';
-import { extractFrames } from '@/lib/ffmpeg';
+import { cropImageToCover, extractFrames, type ThumbnailCandidate } from '@/lib/ffmpeg';
 import { fetchInstagramPublicMeta, isInstagramUrl } from '@/lib/instagram-public-meta';
 import { formatYtdlpError, isYtdlpAuthError, withYtdlpCookies } from '@/lib/ytdlp-options';
 import { noteYtdlpAuthOutcome } from '@/lib/ytdlp-cookies-alert';
 import DOMPurify from 'dompurify';
 import { JSDOM } from 'jsdom';
+import { rankThumbnailCandidatesAI } from '@/lib/thumbnail-ai';
 
 export const maxDuration = 300;
 
@@ -57,6 +58,10 @@ async function processJob(jobId: string, url: string, deepSearch: boolean = fals
         let finalTags: string[] = [];
         let finalThumbnail: string | null = null;
         let finalVideoPath: string | null = null;
+        let originalImportedThumbnail: string | null = null;
+        let aiThumbCandidates: ThumbnailCandidate[] = [];
+        let aiFallbackSuggestedThumbUrls: string[] = [];
+        let aiSuggestedThumbUrls: string[] | null = null;
 
         let info: any = null;
         if (!isVideoPlatform) {
@@ -84,7 +89,10 @@ async function processJob(jobId: string, url: string, deepSearch: boolean = fals
             const ogImage = document.querySelector('meta[property="og:image"]')?.getAttribute('content');
             if (ogImage && getSafeFetchUrl(ogImage)) {
                 const ok = await downloadThumbnail(ogImage, thumbPath);
-                if (ok) finalThumbnail = `/api/thumbnail/${thumbName}`;
+                if (ok) {
+                    finalThumbnail = `/api/thumbnail/${thumbName}`;
+                    originalImportedThumbnail = finalThumbnail;
+                }
             }
 
             finalTitle = document.title || extracted.title || "Recept van Website";
@@ -115,7 +123,10 @@ async function processJob(jobId: string, url: string, deepSearch: boolean = fals
                     cleanDesc = sanitize([meta.title, meta.description].filter(Boolean).join('\n\n'));
                     if (meta.thumbnailUrl) {
                         const ok = await downloadThumbnail(meta.thumbnailUrl, thumbPath);
-                        if (ok) finalThumbnail = `/api/thumbnail/${thumbName}`;
+                        if (ok) {
+                            finalThumbnail = `/api/thumbnail/${thumbName}`;
+                            originalImportedThumbnail = finalThumbnail;
+                        }
                     }
                     info = { title: meta.title || undefined, portions: 4 };
                     usedTextOnlyFallback = true;
@@ -160,13 +171,23 @@ async function processJob(jobId: string, url: string, deepSearch: boolean = fals
             })).then(async () => {
                 finalVideoPath = `/api/v/${path.parse(videoName).name}`;
                 await noteYtdlpAuthOutcome(true);
-                // Extract 3 suggested frames
+                // Extract thumbnail candidates (manual keeps the old 3-frame behavior).
                 try {
-                    const extractedThumbs = await extractFrames(outputPath, 'public/thumbnails', `suggest-${id}`);
-                    if (extractedThumbs.length > 0) {
-                        finalTags.push(`_thumb1:${extractedThumbs[0]}`);
-                        if (extractedThumbs.length > 1) finalTags.push(`_thumb2:${extractedThumbs[1]}`);
-                        if (extractedThumbs.length > 2) finalTags.push(`_thumb3:${extractedThumbs[2]}`);
+                    const isAi = isAiProcessingEnabled();
+                    const timestamps = isAi
+                        ? ['3%', '10%', '50%', '90%', '97%'] // bias toward recipe start/end + a midpoint
+                        : ['3%', '10%', '97%'];
+
+                    const extractedCandidates = await extractFrames(outputPath, 'public/thumbnails', `suggest-${id}`, { timestamps });
+                    if (extractedCandidates.length > 0) {
+                        if (isAi) {
+                            aiThumbCandidates = extractedCandidates;
+                            aiFallbackSuggestedThumbUrls = extractedCandidates.slice(0, 3).map((c) => c.url);
+                        } else {
+                            finalTags.push(`_thumb1:${extractedCandidates[0].url}`);
+                            if (extractedCandidates.length > 1) finalTags.push(`_thumb2:${extractedCandidates[1].url}`);
+                            if (extractedCandidates.length > 2) finalTags.push(`_thumb3:${extractedCandidates[2].url}`);
+                        }
                     }
                 } catch (e) {
                     console.error("Frame extraction error", e);
@@ -184,7 +205,10 @@ async function processJob(jobId: string, url: string, deepSearch: boolean = fals
             const thumbPromise = (async () => {
                 if (info.thumbnail && getSafeFetchUrl(info.thumbnail)) {
                     const ok = await downloadThumbnail(info.thumbnail, thumbPath);
-                    if (ok) finalThumbnail = `/api/thumbnail/${thumbName}`;
+                    if (ok) {
+                        finalThumbnail = `/api/thumbnail/${thumbName}`;
+                        originalImportedThumbnail = finalThumbnail;
+                    }
                 }
             })();
 
@@ -230,10 +254,8 @@ async function processJob(jobId: string, url: string, deepSearch: boolean = fals
                             extracted = await extractRecipeDataAI(contentToProcess);
                         } catch (e) {
                             const msg = e instanceof Error ? e.message : String(e);
-                            // Substantial caption judged "not a recipe" → fail. Weak/empty-ish → try video AI.
-                            if (/gefilterd|filtered/i.test(msg) && usableTextLength >= 100) {
-                                throw e;
-                            }
+                            // For video imports we should fall back to video AI whenever text AI says
+                            // the caption itself is not a usable recipe, even if the caption is long.
                             console.error('[extract] Text AI failed (will try video AI):', msg);
                             extracted = null;
                         }
@@ -281,6 +303,75 @@ async function processJob(jobId: string, url: string, deepSearch: boolean = fals
 
             finalTitle = extracted?.title || info.title || "Nieuw Recept";
             finalDescription = extracted?.description || null;
+
+            // --- AI thumbnail picking (cover + auto crop) ---
+            // Run when we have frame candidates and/or a downloaded platform thumbnail.
+            const hasPlatformThumb = Boolean(finalThumbnail && fs.existsSync(thumbPath));
+            if (isAiProcessingEnabled() && (aiThumbCandidates.length > 0 || hasPlatformThumb)) {
+                try {
+                    const orderedAiCandidates: { index: number; filePath: string }[] = [];
+
+                    // Platform/OG thumbnail first (if we managed to download it).
+                    if (finalThumbnail && fs.existsSync(thumbPath)) {
+                        orderedAiCandidates.push({ index: 0, filePath: thumbPath });
+                    }
+
+                    // Then the ffmpeg frame candidates.
+                    for (const c of aiThumbCandidates) {
+                        const nextIndex = orderedAiCandidates.length;
+                        orderedAiCandidates.push({ index: nextIndex, filePath: c.filePath });
+                    }
+
+                    const top = await rankThumbnailCandidatesAI({
+                        recipeTitle: finalTitle,
+                        recipeDescription: finalDescription,
+                        candidates: orderedAiCandidates,
+                    });
+
+                    if (top.length > 0) {
+                        const thumbsDir = path.join(process.cwd(), 'public', 'thumbnails');
+                        const toCrop = top.slice(0, 3);
+                        const suggested: string[] = [];
+
+                        for (let rank = 0; rank < toCrop.length; rank++) {
+                            const item = toCrop[rank];
+                            const inputCandidate = orderedAiCandidates.find((c) => c.index === item.index);
+                            if (!inputCandidate) continue;
+
+                            const outName = `ai-cover-${id}-${rank}.jpg`;
+                            const outPath = path.join(thumbsDir, outName);
+                            await cropImageToCover(inputCandidate.filePath, outPath, item.crop);
+                            const outUrl = `/api/thumbnail/${outName}`;
+
+                            if (rank === 0) {
+                                finalThumbnail = outUrl;
+                            } else {
+                                suggested.push(outUrl);
+                            }
+                        }
+
+                        const suggestionPool = [
+                            ...suggested,
+                            ...(originalImportedThumbnail ? [originalImportedThumbnail] : []),
+                            ...aiFallbackSuggestedThumbUrls,
+                        ];
+                        aiSuggestedThumbUrls = Array.from(new Set(suggestionPool.filter((url) => url && url !== finalThumbnail))).slice(0, 3);
+                    } else {
+                        aiSuggestedThumbUrls = aiFallbackSuggestedThumbUrls;
+                        if (!finalThumbnail && aiFallbackSuggestedThumbUrls.length > 0) {
+                            finalThumbnail = aiFallbackSuggestedThumbUrls[0];
+                        }
+                    }
+                } catch (e) {
+                    // Fallback: keep current behavior as much as possible.
+                    console.error('[extract] AI thumbnail picking failed, falling back:', e);
+                    aiSuggestedThumbUrls = aiFallbackSuggestedThumbUrls;
+                    if (!finalThumbnail && aiFallbackSuggestedThumbUrls.length > 0) {
+                        finalThumbnail = aiFallbackSuggestedThumbUrls[0];
+                    }
+                }
+            }
+
             // Filter out the hidden thumb tags before saving to real tags, and store them separately
             const userTags = (extracted?.tags || []).filter((t: string) => !t.startsWith('_thumb'));
             finalTags.push(...userTags);
@@ -297,11 +388,13 @@ async function processJob(jobId: string, url: string, deepSearch: boolean = fals
                 title: sanitize(finalTitle),
                 description: finalDescription ? sanitize(finalDescription) : null,
                 tags: pureTags.length > 0 ? pureTags.join(',') : null,
-                suggestedThumbnails: suggestedThumbs.length > 0 ? suggestedThumbs.join(',') : null,
+                suggestedThumbnails: aiSuggestedThumbUrls && aiSuggestedThumbUrls.length > 0
+                    ? aiSuggestedThumbUrls.join(',')
+                    : (suggestedThumbs.length > 0 ? suggestedThumbs.join(',') : null),
                 originalUrl: canonicalSourceUrl(url) || sanitize(url),
                 videoPath: finalVideoPath,
                 thumbnailPath: finalThumbnail,
-                originalThumbnail: finalThumbnail,
+                originalThumbnail: originalImportedThumbnail || finalThumbnail,
                 portions: extracted?.portions || info.portions || 4,
                 ingredients: {
                     create: (extracted?.ingredients || []).map((i: any) => ({

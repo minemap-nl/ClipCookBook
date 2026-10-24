@@ -14,6 +14,7 @@ export default function CoverPhotoSelector({ imageUrl, onCrop }: CoverPhotoSelec
     const imageRef = useRef<HTMLImageElement>(null);
 
     const [zoom, setZoom] = useState(1);
+    const zoomRef = useRef(1);
     const [panX, setPanX] = useState(0);
     const [panY, setPanY] = useState(0);
     const panRef = useRef({ x: 0, y: 0 });
@@ -21,6 +22,10 @@ export default function CoverPhotoSelector({ imageUrl, onCrop }: CoverPhotoSelec
     useEffect(() => {
         panRef.current = { x: panX, y: panY };
     }, [panX, panY]);
+
+    useEffect(() => {
+        zoomRef.current = zoom;
+    }, [zoom]);
 
     // Physics/Momentum states (using refs for immediate updates in loops)
     const velocityX = useRef(0);
@@ -128,26 +133,21 @@ export default function CoverPhotoSelector({ imageUrl, onCrop }: CoverPhotoSelec
         const imgW = imageRef.current.naturalWidth;
         const imgH = imageRef.current.naturalHeight;
 
+        const z = zoomRef.current;
+        const currentPanX = panRef.current.x;
+        const currentPanY = panRef.current.y;
+
         // Calculate source rectangle
-        // The scale factor between container units and original image pixels
-        const scaleFactor = imgW / (imgW * zoom); 
-        
-        // panX/panY are negative offsets from top-left of container
-        const sx = (-panX / zoom) * (imgW / imgW); // This is in original pixels?
-        // Let's rethink:
-        // container_x = image_pixel_x * zoom + panX
-        // image_pixel_x = (container_x - panX) / zoom
-        
         // The container displays 0..containerW
         // The corresponding original image pixels are:
-        const srcX = -panX / zoom;
-        const srcY = -panY / zoom;
-        const srcW = containerW / zoom;
-        const srcH = containerH / zoom;
+        const srcX = -currentPanX / z;
+        const srcY = -currentPanY / z;
+        const srcW = containerW / z;
+        const srcH = containerH / z;
 
         ctx.drawImage(imageRef.current, srcX, srcY, srcW, srcH, 0, 0, outputWidth, outputHeight);
         onCrop(canvas.toDataURL('image/jpeg', 0.85));
-    }, [panX, panY, zoom, onCrop]);
+    }, [onCrop]);
 
     useEffect(() => {
         const minZ = getMinZoom();
@@ -197,6 +197,7 @@ export default function CoverPhotoSelector({ imageUrl, onCrop }: CoverPhotoSelec
         const newX = e.clientX - touchStartX.current;
         const newY = e.clientY - touchStartY.current;
         const clamped = clampPan(newX, newY, zoom);
+        panRef.current = { x: clamped.x, y: clamped.y };
         setPanX(clamped.x);
         setPanY(clamped.y);
     };
@@ -270,6 +271,7 @@ export default function CoverPhotoSelector({ imageUrl, onCrop }: CoverPhotoSelec
                 const newX = t.clientX - touchStartX.current;
                 const newY = t.clientY - touchStartY.current;
                 const clamped = clampPan(newX, newY, zoom);
+                panRef.current = { x: clamped.x, y: clamped.y };
                 setPanX(clamped.x);
                 setPanY(clamped.y);
             }
@@ -286,10 +288,12 @@ export default function CoverPhotoSelector({ imageUrl, onCrop }: CoverPhotoSelec
                 const midX = (t1.clientX + t2.clientX) / 2 - rect.left;
                 const midY = (t1.clientY + t2.clientY) / 2 - rect.top;
 
-                setZoom(newZoom);
                 const newX = midX - (zoomCenter.current.x * newZoom);
                 const newY = midY - (zoomCenter.current.y * newZoom);
                 const clamped = clampPan(newX, newY, newZoom);
+                zoomRef.current = newZoom;
+                panRef.current = { x: clamped.x, y: clamped.y };
+                setZoom(newZoom);
                 setPanX(clamped.x);
                 setPanY(clamped.y);
             }
@@ -326,8 +330,10 @@ export default function CoverPhotoSelector({ imageUrl, onCrop }: CoverPhotoSelec
             e.preventDefault(); // Prevent page scroll
             if (momentumID.current) cancelAnimationFrame(momentumID.current);
 
-            const delta = e.deltaY > 0 ? -0.1 : 0.1;
-            const newZoom = Math.min(Math.max(getMinZoom(), zoom + delta), 4);
+            // Finer zoom sensitivity: use delta magnitude, clamp per event.
+            const zoomDeltaRaw = -(e.deltaY) / 2500;
+            const zoomDelta = Math.max(-0.08, Math.min(0.08, zoomDeltaRaw));
+            const newZoom = Math.min(Math.max(getMinZoom(), zoom + zoomDelta), 4);
 
             const rect = container.getBoundingClientRect();
             const mouseX = e.clientX - rect.left;
@@ -336,10 +342,15 @@ export default function CoverPhotoSelector({ imageUrl, onCrop }: CoverPhotoSelec
             const imgX = (mouseX - panX) / zoom;
             const imgY = (mouseY - panY) / zoom;
 
-            setZoom(newZoom);
             const newX = mouseX - (imgX * newZoom);
             const newY = mouseY - (imgY * newZoom);
             const clamped = clampPan(newX, newY, newZoom);
+
+            // Update refs immediately so captureCrop() uses the correct values.
+            zoomRef.current = newZoom;
+            panRef.current = { x: clamped.x, y: clamped.y };
+
+            setZoom(newZoom);
             setPanX(clamped.x);
             setPanY(clamped.y);
             
@@ -349,6 +360,82 @@ export default function CoverPhotoSelector({ imageUrl, onCrop }: CoverPhotoSelec
         container.addEventListener('wheel', handleWheelNative, { passive: false });
         return () => container.removeEventListener('wheel', handleWheelNative);
     }, [zoom, panX, panY, getMinZoom, clampPan, captureCrop]);
+
+    // --- Zoom controls (+/-) with press-and-hold for fine motorism ---
+    const zoomHoldTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const zoomHoldInterval = useRef<ReturnType<typeof setInterval> | null>(null);
+
+    const stopZoomHold = () => {
+        if (zoomHoldTimeout.current) clearTimeout(zoomHoldTimeout.current);
+        if (zoomHoldInterval.current) clearInterval(zoomHoldInterval.current);
+        zoomHoldTimeout.current = null;
+        zoomHoldInterval.current = null;
+    };
+
+    const applyZoomAtCenter = useCallback((dir: 1 | -1) => {
+        if (!containerRef.current || !imageRef.current) return;
+
+        const minZ = getMinZoom();
+        const zoomStep = 0.05; // about 5% increments around current zoom
+        const current = zoomRef.current;
+
+        // Real clamping happens after we compute the new pan at target zoom.
+        const target = Math.min(Math.max(minZ, current + dir * zoomStep), 4);
+
+        const localX = containerRef.current.offsetWidth / 2;
+        const localY = containerRef.current.offsetHeight / 2;
+
+        const imgX = (localX - panRef.current.x) / current;
+        const imgY = (localY - panRef.current.y) / current;
+
+        const newX = localX - imgX * target;
+        const newY = localY - imgY * target;
+        const clamped = clampPan(newX, newY, target);
+
+        zoomRef.current = target;
+        panRef.current = { x: clamped.x, y: clamped.y };
+
+        setZoom(target);
+        setPanX(clamped.x);
+        setPanY(clamped.y);
+        captureCrop();
+    }, [getMinZoom, clampPan, captureCrop]);
+
+    const startZoomHold = (dir: 1 | -1) => {
+        // One step immediately.
+        applyZoomAtCenter(dir);
+
+        stopZoomHold();
+        zoomHoldTimeout.current = setTimeout(() => {
+            zoomHoldInterval.current = setInterval(() => {
+                applyZoomAtCenter(dir);
+            }, 90);
+        }, 450);
+    };
+
+    const recenter = useCallback((resetZoom: boolean) => {
+        if (!containerRef.current || !imageRef.current) return;
+        const containerW = containerRef.current.offsetWidth;
+        const containerH = containerRef.current.offsetHeight;
+        const imgW = imageRef.current.naturalWidth;
+        const imgH = imageRef.current.naturalHeight;
+        if (containerW <= 0 || containerH <= 0 || imgW <= 0 || imgH <= 0) return;
+
+        const targetZoom = resetZoom ? getMinZoom() : zoomRef.current;
+        const scaledW = imgW * targetZoom;
+        const scaledH = imgH * targetZoom;
+        const centerX = (containerW - scaledW) / 2;
+        const centerY = (containerH - scaledH) / 2;
+
+        const clamped = clampPan(centerX, centerY, targetZoom);
+        zoomRef.current = targetZoom;
+        panRef.current = { x: clamped.x, y: clamped.y };
+
+        setZoom(targetZoom);
+        setPanX(clamped.x);
+        setPanY(clamped.y);
+        captureCrop();
+    }, [getMinZoom, clampPan, captureCrop]);
 
     useEffect(() => {
         window.addEventListener('mousemove', handleMouseMove);
@@ -450,9 +537,52 @@ export default function CoverPhotoSelector({ imageUrl, onCrop }: CoverPhotoSelec
                 }} />
             </div>
             
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                <span>Zoom: {Math.round(zoom * 100)}%</span>
-                <span>{imageUrl.startsWith('data:') ? 'Custom Crop' : 'Original Image'}</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem', color: 'var(--text-secondary)', gap: '10px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span>Zoom: {Math.round(zoom * 100)}%</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <button
+                            type="button"
+                            onPointerDown={(e) => { e.preventDefault(); startZoomHold(-1); }}
+                            onPointerUp={(e) => { e.preventDefault(); stopZoomHold(); }}
+                            onPointerCancel={(e) => { e.preventDefault(); stopZoomHold(); }}
+                            onPointerLeave={(e) => { e.preventDefault(); stopZoomHold(); }}
+                            style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)', cursor: 'pointer' }}
+                            aria-label="Zoom out"
+                        >
+                            -
+                        </button>
+                        <button
+                            type="button"
+                            onPointerDown={(e) => { e.preventDefault(); startZoomHold(1); }}
+                            onPointerUp={(e) => { e.preventDefault(); stopZoomHold(); }}
+                            onPointerCancel={(e) => { e.preventDefault(); stopZoomHold(); }}
+                            onPointerLeave={(e) => { e.preventDefault(); stopZoomHold(); }}
+                            style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)', cursor: 'pointer' }}
+                            aria-label="Zoom in"
+                        >
+                            +
+                        </button>
+                    </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <button
+                        type="button"
+                        onClick={() => recenter(false)}
+                        style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)', cursor: 'pointer' }}
+                    >
+                        Center
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => recenter(true)}
+                        style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)', cursor: 'pointer' }}
+                    >
+                        Reset
+                    </button>
+                    <span>{imageUrl.startsWith('data:') ? 'Custom Crop' : 'Original Image'}</span>
+                </div>
             </div>
         </div>
     );

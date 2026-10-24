@@ -51,9 +51,20 @@ export async function GET(req: Request, props: { params: Promise<{ id: string }>
                 .replace(/\.mp4$/i, '');
     };
 
+    const transformThumb = (p: string | null | undefined) =>
+        p?.replace(/^\/thumbnails\//, '/api/thumbnail/') ?? null;
+
     const transformed = {
         ...recipe,
-        thumbnailPath: recipe.thumbnailPath?.replace(/^\/thumbnails\//, '/api/thumbnail/') ?? null,
+        thumbnailPath: transformThumb(recipe.thumbnailPath),
+        originalThumbnail: transformThumb(recipe.originalThumbnail),
+        suggestedThumbnails: recipe.suggestedThumbnails
+            ? recipe.suggestedThumbnails
+                .split(',')
+                .map((s) => transformThumb(s.trim()) || '')
+                .filter(Boolean)
+                .join(',')
+            : null,
         videoPath: transformVid(recipe.videoPath),
         media: recipe.media?.split(',').map(item => {
             const trimmed = item.trim();

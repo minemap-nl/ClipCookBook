@@ -36,21 +36,29 @@ export default function Toevoegen() {
     const [jobs, setJobs] = useState<any[]>([]);
 
     useEffect(() => {
+        const controller = new AbortController();
+
         const fetchJobs = async () => {
             try {
-                const res = await fetch('/api/extract/status?limit=10');
+                const res = await fetch('/api/extract/status?limit=10', { signal: controller.signal, cache: 'no-store' });
                 if (res.ok) {
                     const data = await res.json();
                     setJobs(data.jobs || []);
                 }
             } catch (e) {
+                // Ignore benign aborts/restarts during hot reload or route transitions.
+                const msg = e instanceof Error ? e.message : String(e);
+                if (/abort/i.test(msg)) return;
                 console.error("Failed to fetch jobs", e);
             }
         };
 
         fetchJobs();
         const interval = setInterval(fetchJobs, 3000); // poll elke 3 seconden
-        return () => clearInterval(interval);
+        return () => {
+            controller.abort();
+            clearInterval(interval);
+        };
     }, []);
 
     useEffect(() => {
