@@ -1,7 +1,7 @@
 Dockerfile
 .dockerignore
 node_modules
-# Project uses bun.lock; stale npm lock confuses scanners (e.g. next@16.1.6 in old lock)
+# Project uses bun.lock; stale npm lock confuses scanners
 package-lock.json
 npm-shrinkwrap.json
 npm-debug.log
@@ -9,20 +9,35 @@ yarn-error.log
 .git
 .next
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
 *.log
 *.txt
 [wW]ebsite
 README.md
+RELEASE_NOTES*.md
 
 # VS Code & Workspace
 *.code-workspace
 .vscode/
+.cursor/
 
-# Temp files
+# Temp / local tooling (not needed in the image)
 tmp_*
 ultimate_truth.ts
-.cursor/
+tools/
+scripts/
+**/*.test.ts
+**/*.test.tsx
+agent-transcripts/
+backups/
+data/
+*.db
+*.db-journal
+*.code-workspace
+Save recipe.shortcut
+
+# Runtime media lives on volumes — never bake into the image
+public/videos/**
+!public/videos/.gitkeep
+public/thumbnails/**
+!public/thumbnails/.gitkeep

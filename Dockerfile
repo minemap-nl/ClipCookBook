@@ -21,7 +21,8 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
     done && test -d node_modules
 
 # Ensure better-sqlite3 native binding is compiled at the standard path
-RUN npm rebuild better-sqlite3
+RUN npm rebuild better-sqlite3 \
+  && find node_modules/better-sqlite3/prebuilds -type f ! -name 'linuxmusl-x64.node' -delete
 
 # Rebuild the source code
 FROM base AS builder
@@ -39,14 +40,12 @@ RUN bunx prisma generate
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN bun run build
 
-# Isolated stage: install runtime node_modules in a clean environment
-# Includes prisma CLI (for db push), adapter, dotenv, and serverExternalPackages
+# Isolated stage: production node_modules, then strip build-only / wrong-arch bulk
 FROM base AS runtime-deps
 COPY --from=oven/bun:1.4-alpine /usr/local/bin/bun /usr/local/bin/bun
 RUN apk add --no-cache openssl python3
 WORKDIR /runtime-deps
 COPY package.json bun.lock ./
-# Production deps + lockfile so versions and overrides (hono, undici, …) match the repo and Snyk
 RUN --mount=type=cache,target=/root/.bun/install/cache \
     for i in 1 2 3 4 5; do \
       bun install --production --frozen-lockfile && break; \
@@ -56,6 +55,38 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
     test -d node_modules && \
     node node_modules/@prisma/engines/dist/scripts/postinstall.js
 
+# Drop packages not needed at runtime (standalone already ships traced next/react).
+# Do not prune @prisma/* — prisma CLI eagerly requires studio-core + @prisma/dev.
+RUN set -eu; \
+  rm -rf \
+    node_modules/next \
+    node_modules/@next \
+    node_modules/react \
+    node_modules/react-dom \
+    node_modules/typescript \
+    node_modules/@types \
+    node_modules/@img/sharp-libvips-linux-x64 \
+    node_modules/@img/sharp-linux-x64 \
+    node_modules/@img/sharp-darwin-* \
+    node_modules/@img/sharp-win32-* \
+    node_modules/@img/sharp-libvips-darwin-* \
+    node_modules/@img/sharp-libvips-win32-* \
+    node_modules/better-sqlite3 \
+    node_modules/caniuse-lite \
+    node_modules/autoprefixer \
+    node_modules/postcss \
+    node_modules/tailwindcss \
+  ; \
+  find node_modules -type d \( \
+      -name 'swc-darwin-*' -o -name 'swc-win32-*' -o -name 'swc-linux-arm*' \
+      -o -name 'swc-linux-x64-gnu' \
+    \) -prune -exec rm -rf {} + 2>/dev/null || true; \
+  find node_modules -type f \( \
+      -name '*.md' -o -name '*.markdown' -o -name 'LICENSE*' -o -name 'CHANGELOG*' \
+      -o -name '*.map' -o -name '*.d.ts' -o -name 'tsconfig*.json' \
+    \) -delete 2>/dev/null || true; \
+  find node_modules -type d \( -name 'test' -o -name 'tests' -o -name '__tests__' -o -name 'docs' -o -name 'example' -o -name 'examples' \) -prune -exec rm -rf {} + 2>/dev/null || true
+
 # Production runtime image
 FROM base AS runner
 WORKDIR /app
@@ -63,52 +94,48 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
-# Runtime uses node only (entrypoint: prisma db push + server.js). Bundled npm@10.8.2 is not
-# needed and triggers Snyk (cross-spawn, minimatch, tar, glob, pacote, brace-expansion, …).
+# Runtime uses node only. Drop npm + yarn from the Node image (unused, noisy for scanners).
 RUN rm -rf /usr/local/lib/node_modules/npm \
-  && rm -f /usr/local/bin/npm /usr/local/bin/npx
+    /opt/yarn-v* \
+  && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
-# Runtime deps for yt-dlp; upgrade again so ffmpeg pulls patched lcms2/libpng/xz.
+# Runtime deps for yt-dlp / thumbnails; upgrade again so ffmpeg pulls patched lcms2/libpng/xz.
 RUN apk update && apk upgrade --no-cache \
-  && apk add --no-cache python3 ffmpeg openssl su-exec
+  && apk add --no-cache python3 ffmpeg openssl su-exec \
+  && rm -rf /var/cache/apk/*
 
-RUN addgroup --system --gid 1001 nodejs
-RUN adduser --system --uid 1001 nextjs
+RUN addgroup --system --gid 1001 nodejs \
+  && adduser --system --uid 1001 nextjs \
+  && mkdir -p .next public/videos public/thumbnails data \
+  && chown -R nextjs:nodejs .next public/videos public/thumbnails data
 
-# Create writable directories
-RUN mkdir -p .next public/videos public/thumbnails data
-RUN chown -R nextjs:nodejs .next public/videos public/thumbnails data
-
-# Copy public assets
-COPY --from=builder /app/public ./public
-
-# Copy standalone output
+# Standalone first (traced next/react + app server)
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
-# Copy generated Prisma client (new v7 output path)
+# Static assets only (media dirs are empty via .dockerignore; recreate for volumes)
+COPY --from=builder --chown=nextjs:nodejs /app/public ./public
+RUN mkdir -p public/videos public/thumbnails \
+  && chown -R nextjs:nodejs public
+
+# Generated Prisma client
 COPY --from=builder --chown=nextjs:nodejs /app/generated ./generated
 
-# Copy all runtime node_modules from the isolated runtime-deps stage
-# This includes prisma, @prisma/*, valibot, dotenv, yt-dlp-exec, execa, etc.
-COPY --from=runtime-deps --chown=nextjs:nodejs /runtime-deps/node_modules ./node_modules
+# Merge pruned production modules into standalone node_modules (adds prisma, jsdom, …)
+COPY --from=runtime-deps --chown=nextjs:nodejs /runtime-deps/node_modules /tmp/prod_nm
+RUN cp -a /tmp/prod_nm/. ./node_modules/ \
+  && rm -rf /tmp/prod_nm
 
-# Copy better-sqlite3 native bindings (compiled in deps stage with correct arch).
-# better-sqlite3 13+ no longer needs top-level bindings/file-uri-to-path packages.
+# Alpine-compiled better-sqlite3 (musl x64 prebuild only)
 COPY --from=deps --chown=nextjs:nodejs /app/node_modules/better-sqlite3 ./node_modules/better-sqlite3
 
-# Copy prisma schema + config
+# Prisma schema + config (entrypoint: prisma db push)
 COPY --from=builder --chown=nextjs:nodejs /app/prisma/schema.prisma ./prisma/schema.prisma
 COPY --from=builder --chown=nextjs:nodejs /app/prisma.config.ts ./prisma.config.ts
 
-# Copy entrypoint
 COPY --chown=nextjs:nodejs docker-entrypoint.sh ./
-RUN sed -i 's/\r$//' docker-entrypoint.sh && chmod +x docker-entrypoint.sh
-
-# Final ownership
-RUN chown -R nextjs:nodejs public/videos public/thumbnails data
-
-# Entrypoint runs as root to fix volume permissions, then drops to nextjs via su-exec
+RUN sed -i 's/\r$//' docker-entrypoint.sh && chmod +x docker-entrypoint.sh \
+  && chown -R nextjs:nodejs public/videos public/thumbnails data
 
 EXPOSE 3000
 
