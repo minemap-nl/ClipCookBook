@@ -84,6 +84,9 @@ export async function rankThumbnailCandidatesAI(params: {
             file: c.filePath,
             config: { mimeType: 'image/jpeg' },
         });
+        if (!uploadedFile.uri || !uploadedFile.name) {
+            throw new Error(`Gemini file upload incomplete for candidate ${c.index}`);
+        }
         uploaded.push({
             uri: uploadedFile.uri,
             mimeType: uploadedFile.mimeType || 'image/jpeg',
@@ -93,10 +96,10 @@ export async function rankThumbnailCandidatesAI(params: {
 
     // Wait for all to become ACTIVE (Gemini file processing).
     for (const u of uploaded) {
-        let state = 'PROCESSING';
+        let state: string = 'PROCESSING';
         while (state === 'PROCESSING') {
             const f = await ai.files.get({ name: u.name });
-            state = f.state;
+            state = String(f.state ?? 'FAILED');
             if (state !== 'PROCESSING') break;
             await new Promise((r) => setTimeout(r, 2000));
         }

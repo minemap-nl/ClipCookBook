@@ -12,7 +12,7 @@ WORKDIR /app
 
 # Copy dependency graphs and install with bun
 COPY package.json bun.lock* ./
-COPY --from=oven/bun:1.3-alpine /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=oven/bun:1.4-alpine /usr/local/bin/bun /usr/local/bin/bun
 RUN --mount=type=cache,target=/root/.bun/install/cache \
     for i in 1 2 3 4 5; do \
       bun install && break; \
@@ -25,8 +25,8 @@ RUN npm rebuild better-sqlite3
 
 # Rebuild the source code
 FROM base AS builder
-COPY --from=oven/bun:1.3-alpine /usr/local/bin/bun /usr/local/bin/bun
-COPY --from=oven/bun:1.3-alpine /usr/local/bin/bunx /usr/local/bin/bunx
+COPY --from=oven/bun:1.4-alpine /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=oven/bun:1.4-alpine /usr/local/bin/bunx /usr/local/bin/bunx
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -42,7 +42,7 @@ RUN bun run build
 # Isolated stage: install runtime node_modules in a clean environment
 # Includes prisma CLI (for db push), adapter, dotenv, and serverExternalPackages
 FROM base AS runtime-deps
-COPY --from=oven/bun:1.3-alpine /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=oven/bun:1.4-alpine /usr/local/bin/bun /usr/local/bin/bun
 RUN apk add --no-cache openssl python3
 WORKDIR /runtime-deps
 COPY package.json bun.lock ./
@@ -93,10 +93,9 @@ COPY --from=builder --chown=nextjs:nodejs /app/generated ./generated
 # This includes prisma, @prisma/*, valibot, dotenv, yt-dlp-exec, execa, etc.
 COPY --from=runtime-deps --chown=nextjs:nodejs /runtime-deps/node_modules ./node_modules
 
-# Copy better-sqlite3 native bindings (compiled in deps stage with correct arch)
+# Copy better-sqlite3 native bindings (compiled in deps stage with correct arch).
+# better-sqlite3 13+ no longer needs top-level bindings/file-uri-to-path packages.
 COPY --from=deps --chown=nextjs:nodejs /app/node_modules/better-sqlite3 ./node_modules/better-sqlite3
-COPY --from=deps --chown=nextjs:nodejs /app/node_modules/bindings ./node_modules/bindings
-COPY --from=deps --chown=nextjs:nodejs /app/node_modules/file-uri-to-path ./node_modules/file-uri-to-path
 
 # Copy prisma schema + config
 COPY --from=builder --chown=nextjs:nodejs /app/prisma/schema.prisma ./prisma/schema.prisma

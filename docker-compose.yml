@@ -2,7 +2,7 @@ version: '3.8'
 
 services:
   clipcookbook:
-    image: ghcr.io/minemap-nl/clipcookbook:v1.15 # or :latest
+    image: ghcr.io/minemap-nl/clipcookbook:v1.16 # or :latest
     container_name: ClipCookBook
     restart: always
     stop_grace_period: 5s
