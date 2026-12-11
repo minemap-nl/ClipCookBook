@@ -144,6 +144,8 @@ export async function POST(req: Request) {
                 suggestedThumbnails,
                 media: suggestedThumbnails,
                 portions: extracted?.portions || 4,
+                prepTimeMinutes: extracted?.prepTimeMinutes ?? null,
+                cookTimeMinutes: extracted?.cookTimeMinutes ?? null,
                 ingredients: {
                     create: (extracted?.ingredients || []).map((i) => ({
                         name: sanitizeText(i.name),

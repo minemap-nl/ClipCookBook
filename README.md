@@ -67,14 +67,16 @@ It's designed to be fast, private, and fully under your control.
 
 ## Key Features
 
-* **📱 Social Media Extraction** — Paste an Instagram, TikTok, or YouTube link and let AI do the work.
-* **🤖 AI-Powered** — Automatically identifies ingredients, amounts, units, and cooking steps (`PROCESS_METHOD=ai`).
+* **📱 Social Media Extraction** — Paste an Instagram (including `/share/` links), TikTok, or YouTube link and let AI do the work.
+* **🤖 AI-Powered** — Automatically identifies ingredients, amounts, units, prep/cook times, and cooking steps (`PROCESS_METHOD=ai`).
+* **🔁 Auto-Retry Queue** — Transient AI errors (503/429) retry automatically with backoff; cookie-blocked Instagram imports automatically resume when cookies are refreshed via `/cookies`.
 * **🔍 Deep Search** — Analyze video audio/visuals when captions are empty or incomplete.
+* **❤️ Kitchen UX** — Favorites, personal cooking notes, "Cooked today" tracking & sorting, smart clickable timers, Cook Mode (Wake Lock), checkable/shareable shopping list, and Dark Mode.
 * **🍪 Instagram cookies helper** — Optional session cookies for video download (`/cookies` + local Playwright tool).
-* **🎥 Media Gallery** — Keeps the original video and thumbnails alongside the recipe.
-* **📅 Automated Backups** — Optional automatic backups; one-shot admin alerts on failure.
+* **🎥 Media Gallery & 4:3 Covers** — Keeps original video/photos alongside aspect-ratio-safe 4:3 covers.
+* **📅 Automated Backups** — Daily online SQLite backups + automatic pre-migration safety snapshots before schema updates.
 * **📧 Email Integration** — Recipes via SMTP + ops alerts (`SMTP_ALERT_TO`).
-* **🔒 Self-Hosted** — You own your data. Simple SQLite database with easy Docker deployment.
+* **🔒 Self-Hosted & Hardened** — Timing-safe auth, SSRF/DNS guards, security headers, automated Mend Renovate security updates & GHCR releases.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -136,6 +138,8 @@ services:
       - PROCESS_METHOD=ai # Set to 'manual' to disable AI features
       - GEMINI_API_KEY=your-gemini-api-key
       - GEMINI_MODEL=gemini-3.5-flash
+      # Optional comma-separated fallback models on 503 spikes:
+      # - GEMINI_FALLBACK_MODELS=
       - APP_NAME=ClipCookBook
       - APP_URL=https://clipcookbook.yourdomain.com
       - SITE_PASSWORD=your-secret-password

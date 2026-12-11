@@ -1,8 +1,6 @@
-version: '3.8'
-
 services:
   clipcookbook:
-    image: ghcr.io/minemap-nl/clipcookbook:v1.16 # or :latest
+    image: ghcr.io/minemap-nl/clipcookbook:v2.00.00 # or :latest
     container_name: ClipCookBook
     restart: always
     stop_grace_period: 5s
@@ -22,6 +20,8 @@ services:
       - GEMINI_API_KEY=your-gemini-api-key # https://aistudio.google.com/
       # Optional override (default: gemini-3.5-flash)
       - GEMINI_MODEL=gemini-3.5-flash
+      # Optional comma-separated fallback models when GEMINI_MODEL returns 503
+      # - GEMINI_FALLBACK_MODELS=
       - APP_NAME=ClipCookBook
       - APP_URL=https://clipcookbook.yourdomain.com
       - SITE_PASSWORD=your-secret-password

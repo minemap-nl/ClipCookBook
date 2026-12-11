@@ -14,6 +14,8 @@ export interface ExtractedData {
     ingredients: Ingredient[];
     steps: string[];
     portions: number | null;
+    prepTimeMinutes?: number | null;
+    cookTimeMinutes?: number | null;
 }
 
 // Language helper
@@ -232,7 +234,17 @@ function buildResponseSchema(isRecipeDesc: string, portionsDesc: string): Schema
                 type: Type.ARRAY,
                 items: { type: Type.STRING }
             },
-            portions: { type: Type.NUMBER, description: portionsDesc }
+            portions: { type: Type.NUMBER, description: portionsDesc },
+            prepTimeMinutes: {
+                type: Type.NUMBER,
+                nullable: true,
+                description: isNL ? "Geschatte voorbereidingstijd in minuten (null als onbekend)" : "Estimated prep time in minutes (null if unknown)"
+            },
+            cookTimeMinutes: {
+                type: Type.NUMBER,
+                nullable: true,
+                description: isNL ? "Geschatte kook- of baktijd in minuten (null als onbekend)" : "Estimated cook/bake time in minutes (null if unknown)"
+            }
         },
         required: ["isRecipe", "title", "description", "tags", "ingredients", "steps", "portions"]
     };
@@ -484,11 +496,14 @@ export async function extractRecipeDataAI(text: string): Promise<ExtractedData> 
         let steps = parsed.steps || [];
         const portions = parsed.portions || null;
 
+        const prepTimeMinutes = typeof parsed.prepTimeMinutes === 'number' && parsed.prepTimeMinutes > 0 ? Math.min(1440, Math.round(parsed.prepTimeMinutes)) : null;
+        const cookTimeMinutes = typeof parsed.cookTimeMinutes === 'number' && parsed.cookTimeMinutes > 0 ? Math.min(1440, Math.round(parsed.cookTimeMinutes)) : null;
+
         if (ingredients.length === 0 && steps.length === 0) {
             steps = [text];
         }
 
-        return { isRecipe: parsed.isRecipe, title, description, tags, ingredients, steps, portions };
+        return { isRecipe: parsed.isRecipe, title, description, tags, ingredients, steps, portions, prepTimeMinutes, cookTimeMinutes };
     } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
         const filterWord = isNL ? "gefilterd" : "filtered";
@@ -568,7 +583,9 @@ export async function extractRecipeDataFromVideo(videoPath: string, fallbackText
             tags: parsed.tags || [],
             ingredients: parsed.ingredients || [],
             steps: parsed.steps || [],
-            portions: parsed.portions || null
+            portions: parsed.portions || null,
+            prepTimeMinutes: typeof parsed.prepTimeMinutes === 'number' && parsed.prepTimeMinutes > 0 ? Math.min(1440, Math.round(parsed.prepTimeMinutes)) : null,
+            cookTimeMinutes: typeof parsed.cookTimeMinutes === 'number' && parsed.cookTimeMinutes > 0 ? Math.min(1440, Math.round(parsed.cookTimeMinutes)) : null,
         };
     } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
@@ -675,7 +692,9 @@ export async function extractRecipeDataFromImages(imagePaths: string[], fallback
             tags: parsed.tags || [],
             ingredients: parsed.ingredients || [],
             steps: parsed.steps || [],
-            portions: parsed.portions || null
+            portions: parsed.portions || null,
+            prepTimeMinutes: typeof parsed.prepTimeMinutes === 'number' && parsed.prepTimeMinutes > 0 ? Math.min(1440, Math.round(parsed.prepTimeMinutes)) : null,
+            cookTimeMinutes: typeof parsed.cookTimeMinutes === 'number' && parsed.cookTimeMinutes > 0 ? Math.min(1440, Math.round(parsed.cookTimeMinutes)) : null,
         };
     } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
