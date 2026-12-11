@@ -46,6 +46,14 @@ export async function proxy(request: NextRequest) {
         }
     }
 
+    // 3b. Allow PowerShell cookie helper routes to perform their own single-use HMAC upload-token auth
+    if (request.method === 'GET' && pathname === '/api/admin/ytdlp-cookies/script') {
+        return attachSecurityHeaders(request, NextResponse.next());
+    }
+    if (request.method === 'POST' && pathname === '/api/admin/ytdlp-cookies' && request.headers.has('x-cookie-upload-token')) {
+        return attachSecurityHeaders(request, NextResponse.next());
+    }
+
     // 4. Local/home network trust check (spoof-safe via cf-connecting-ip / rightmost XFF)
     if (await isLocalOrHomeRequest(request.headers)) {
         return attachSecurityHeaders(request, NextResponse.next());

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { isTrustedAdminRequest } from '@/lib/request-trust';
+import { verifyCookieUploadToken } from '@/lib/cookie-upload-token';
 import { readYtdlpCookiesStatus, validateNetscapeCookies, writeYtdlpCookiesFile } from '@/lib/ytdlp-options';
 import { clearYtdlpCookiesAlertFlag } from '@/lib/ytdlp-cookies-alert';
 import { requeueAuthBlockedJobs } from '@/lib/import-processor';
@@ -35,12 +36,27 @@ export async function POST(req: Request) {
             bodyPassword = typeof body.password === 'string' ? body.password : undefined;
         }
 
-        const trust = await isTrustedAdminRequest(req, { bodyPassword });
-        if (!trust.ok) {
-            return NextResponse.json(
-                { error: 'Niet geautoriseerd. Log in, gebruik SITE_PASSWORD, of verbind vanaf thuis/LAN.' },
-                { status: 401 }
-            );
+        const uploadToken = req.headers.get('x-cookie-upload-token')?.trim() || null;
+        let authVia: 'upload-token' | 'auth-cookie' | 'password' | 'home' | null = null;
+
+        if (uploadToken) {
+            if (verifyCookieUploadToken(uploadToken, { consume: true })) {
+                authVia = 'upload-token';
+            } else {
+                return NextResponse.json(
+                    { error: 'Upload-token ongeldig, verlopen of al gebruikt. Genereer een nieuw commando op /cookies.' },
+                    { status: 401 }
+                );
+            }
+        } else {
+            const trust = await isTrustedAdminRequest(req, { bodyPassword });
+            if (!trust.ok) {
+                return NextResponse.json(
+                    { error: 'Niet geautoriseerd. Log in, gebruik SITE_PASSWORD, of verbind vanaf thuis/LAN.' },
+                    { status: 401 }
+                );
+            }
+            authVia = trust.via;
         }
 
         const check = validateNetscapeCookies(cookiesText);
@@ -70,7 +86,7 @@ export async function POST(req: Request) {
             hasSessionId: check.hasSessionId,
             hasDsUserId: check.hasDsUserId,
             requeuedCount,
-            authVia: trust.via,
+            authVia,
             message,
         });
     } catch (e) {
