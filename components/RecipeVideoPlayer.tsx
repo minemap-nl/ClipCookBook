@@ -419,7 +419,7 @@ export default function RecipeVideoPlayer({
                     <div className="ccb-video-controls-group">
                         <button
                             type="button"
-                            className="ccb-video-btn ccb-video-btn-primary"
+                            className="ccb-video-btn ccb-video-btn-primary ccb-video-desktop-only"
                             onClick={togglePlay}
                             aria-label={
                                 isPlaying
@@ -437,7 +437,7 @@ export default function RecipeVideoPlayer({
 
                         <button
                             type="button"
-                            className="ccb-video-btn"
+                            className="ccb-video-btn ccb-video-desktop-only"
                             onClick={() => {
                                 skipBy(-5);
                                 showSeekFeedback('left', 5);
@@ -450,7 +450,7 @@ export default function RecipeVideoPlayer({
 
                         <button
                             type="button"
-                            className="ccb-video-btn"
+                            className="ccb-video-btn ccb-video-desktop-only"
                             onClick={() => {
                                 skipBy(5);
                                 showSeekFeedback('right', 5);

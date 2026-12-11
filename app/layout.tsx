@@ -6,6 +6,7 @@ import Image from 'next/image';
 import { LanguageProvider } from '@/lib/i18n';
 import { getTranslation } from '@/lib/translations';
 import { resolveDefaultTheme } from '@/lib/theme';
+import { IconPlus } from '@/components/ui-icons';
 import HeaderControls from '@/components/HeaderControls';
 
 export const dynamic = 'force-dynamic';
@@ -36,6 +37,7 @@ export default function RootLayout({
 }) {
     const defaultTheme = resolveDefaultTheme(process.env.DEFAULT_THEME);
     const ssrTheme = defaultTheme === 'dark' ? 'dark' : 'light';
+    const addLabel = getTranslation('add', lang).replace(/^\+\s*/, '');
 
     return (
         <html lang={lang} data-theme={ssrTheme} className={poppins.variable} suppressHydrationWarning>
@@ -49,14 +51,21 @@ export default function RootLayout({
                                 width={45}
                                 height={45}
                                 className="object-contain"
+                                style={{ flexShrink: 0 }}
                                 priority
                             />
                             <span style={{ marginLeft: '10px' }}>{process.env.APP_NAME || 'ClipCookBook'}</span>
                         </Link>
-                        <nav className="flex items-center gap-2" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <nav className="flex items-center gap-2" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
                             <HeaderControls defaultTheme={defaultTheme} />
-                            <Link href="/toevoegen" className="btn btn-secondary header-add-btn">
-                                {getTranslation('add', lang)}
+                            <Link
+                                href="/toevoegen"
+                                className="btn btn-secondary header-add-btn header-add-link"
+                                aria-label={addLabel}
+                                title={addLabel}
+                            >
+                                <IconPlus size={18} />
+                                <span className="header-btn-label">{addLabel}</span>
                             </Link>
                         </nav>
                     </header>

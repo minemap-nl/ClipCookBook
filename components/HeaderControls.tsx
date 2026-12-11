@@ -100,13 +100,12 @@ export default function HeaderControls({
                 <button
                     type="button"
                     onClick={() => void handleLogout()}
-                    className="btn btn-secondary header-add-btn"
+                    className="btn btn-secondary header-add-btn header-logout-btn"
                     title={isNL ? 'Uitloggen' : 'Log out'}
                     aria-label={isNL ? 'Uitloggen' : 'Log out'}
-                    style={{ height: '38px', padding: '0 12px', fontSize: '0.85rem' }}
                 >
                     <IconLogOut size={16} />
-                    <span>{isNL ? 'Uitloggen' : 'Log out'}</span>
+                    <span className="header-btn-label">{isNL ? 'Uitloggen' : 'Log out'}</span>
                 </button>
             )}
         </>
