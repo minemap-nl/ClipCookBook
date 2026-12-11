@@ -1,7 +1,7 @@
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { getYtdlpBinaryPath } from '@/lib/ytdlp-update';
-import { getYtdlpCookieFlags, isYtdlpAuthError } from '@/lib/ytdlp-options';
+import { getYtdlpCookieFlags, isYtdlpAuthError, isYtdlpNoVideoError } from '@/lib/ytdlp-options';
 
 const execFileAsync = promisify(execFile);
 
@@ -110,8 +110,12 @@ export async function runYtdlpWithCookieFallback(
                 usedCookies: false,
                 cookieFailedError: cookieErr instanceof Error ? cookieErr : new Error(String(cookieErr)),
             };
-        } catch {
-            // Re-throw the original cookie error so callers see auth-required context
+        } catch (retryErr) {
+            // If the anonymous retry confirmed there is simply no video (photo/carousel post), surface that cleanly
+            if (isYtdlpNoVideoError(retryErr)) {
+                throw retryErr;
+            }
+            // Otherwise re-throw the original cookie error so callers see auth-required context
             throw cookieErr;
         }
     }

@@ -63,6 +63,11 @@ describe('ytdlp-exec (native execFile wrapper)', () => {
             )
         ).toBe(true);
         expect(
+            isYtdlpAuthError(
+                new Error('ERROR: [instagram:user] consent: Unable to extract data')
+            )
+        ).toBe(true);
+        expect(
             isYtdlpNoVideoError(new Error('ERROR: [Instagram] DgXrSuOozH3: There is no video in this post'))
         ).toBe(true);
         expect(

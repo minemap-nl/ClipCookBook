@@ -42,7 +42,7 @@ export function withYtdlpCookies<T extends Record<string, unknown>>(flags: T): T
 
 export function isYtdlpAuthError(err: unknown): boolean {
     const msg = err instanceof Error ? err.message : String(err);
-    return /empty media response|login required|cookies|authentication|rate-limit|Please log in|zonder login|Requested content is not available|Failed to parse JSON.*<!DOCTYPE|Expecting value in '<!DOCTYPE|JSONDecodeError.*<!DOCTYPE/i.test(
+    return /empty media response|login required|cookies|authentication|rate-limit|Please log in|zonder login|Requested content is not available|Failed to parse JSON.*<!DOCTYPE|Expecting value in '<!DOCTYPE|JSONDecodeError.*<!DOCTYPE|\[instagram:user\]\s*consent/i.test(
         msg
     );
 }

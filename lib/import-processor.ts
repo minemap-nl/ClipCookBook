@@ -131,6 +131,8 @@ export async function processImportJob(jobId: string): Promise<void> {
             where: { id: jobId },
             data: {
                 status: 'PROCESSING',
+                error: null,
+                errorCode: null,
                 lastAttemptAt: now,
                 nextRetryAt: null,
                 message: job.retryCount > 0 ? `Automatische poging ${job.retryCount + 1}...` : 'URL controleren...',
@@ -712,6 +714,24 @@ export async function processImportJob(jobId: string): Promise<void> {
  * Instagram /share/ links, or Instagram cookie blocks) so existing failed imports are rescued automatically.
  */
 export async function promoteLegacyFailedImportsOnStartup(): Promise<number> {
+    // 1. Immediately rescue any PROCESSING jobs interrupted by a container restart (nothing is in-flight yet)
+    const orphaned = await prisma.importJob.updateMany({
+        where: {
+            status: 'PROCESSING',
+            url: { startsWith: 'http' },
+        },
+        data: {
+            status: 'PENDING',
+            error: null,
+            errorCode: null,
+            nextRetryAt: null,
+            message: 'Hervatten na herstart...',
+        },
+    });
+    if (orphaned.count > 0) {
+        console.log(`[ImportQueue] Resumed ${orphaned.count} interrupted PROCESSING job(s) on startup.`);
+    }
+
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const legacyErrors = await prisma.importJob.findMany({
         where: {
@@ -722,6 +742,7 @@ export async function promoteLegacyFailedImportsOnStartup(): Promise<number> {
                 { error: { contains: 'Received type number' } },
                 { error: { contains: '<!DOCTYPE' } },
                 { error: { contains: 'There is no video in this post' } },
+                { error: { contains: '[instagram:user] consent' } },
             ],
             createdAt: { gte: thirtyDaysAgo },
             url: { startsWith: 'http' },
@@ -745,7 +766,8 @@ export async function promoteLegacyFailedImportsOnStartup(): Promise<number> {
             errText.includes('crossSpawn._parse') ||
             errText.includes('Received type number') ||
             errText.includes('<!DOCTYPE') ||
-            errText.includes('There is no video in this post');
+            errText.includes('There is no video in this post') ||
+            errText.includes('[instagram:user] consent');
         const { code, retryable } = classifyImportError(new Error(errText), job.url);
         const isShareLink = isInstagramShareUrl(job.url);
 
