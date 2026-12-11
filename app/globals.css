@@ -444,25 +444,21 @@ label {
         font-size: 1.1rem;
     }
 
-    .header-add-btn {
-        padding: 0 12px;
-        font-size: 0.85rem;
+    .btn {
+        padding: 10px 16px;
+        font-size: 0.9rem;
     }
 
     .header-btn-label {
         display: none;
     }
 
-    .header-add-link,
-    .header-logout-btn {
+    .btn.header-add-link,
+    .btn.header-logout-btn {
         width: 38px;
         height: 38px;
         padding: 0;
-    }
-
-    .btn {
-        padding: 10px 16px;
-        font-size: 0.9rem;
+        gap: 0;
     }
 
     .card {
@@ -488,6 +484,7 @@ label {
     flex-direction: column;
     background-color: var(--bg-secondary);
     outline: none;
+    -webkit-tap-highlight-color: transparent;
 }
 
 .ccb-video-player:focus {
@@ -510,6 +507,7 @@ label {
     cursor: pointer;
     user-select: none;
     -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
     overflow: hidden;
 }
