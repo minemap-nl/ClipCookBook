@@ -376,43 +376,46 @@ export default function ReceptDetail() {
 
     return (
         <div className="container-narrow" style={{ paddingBottom: '50px', margin: '0 auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', gap: '10px', flexWrap: 'wrap' }}>
-                <Link href="/" style={{ fontWeight: '500' }}>
+            <div className="recipe-top-bar">
+                <Link href="/" style={{ fontWeight: '500', whiteSpace: 'nowrap' }}>
                     ← {isNL ? 'Terug naar overzicht' : 'Back to overview'}
                 </Link>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div className="recipe-top-actions">
                     {!editing && (
                         <>
                             <button
                                 type="button"
                                 onClick={handleToggleFavorite}
-                                className={`btn ${recipe.isFavorite ? '' : 'btn-secondary'}`}
+                                className={`btn recipe-fav-btn ${recipe.isFavorite ? '' : 'btn-secondary'}`}
                                 aria-label={isNL ? 'Favoriet schakelen' : 'Toggle favorite'}
                                 aria-pressed={Boolean(recipe.isFavorite)}
-                                style={{ width: '38px', height: '38px', padding: 0 }}
                             >
                                 <IconHeart size={18} filled={Boolean(recipe.isFavorite)} />
                             </button>
                             <button
                                 type="button"
                                 onClick={handleMarkCookedToday}
-                                className="btn btn-secondary"
-                                style={{ height: '38px', padding: '0 12px', fontSize: '0.85rem' }}
+                                className="btn btn-secondary recipe-action-pill"
                                 title={lastCookedLabel ? `${isNL ? 'Laatst gekookt:' : 'Last cooked:'} ${lastCookedLabel}` : undefined}
                             >
-                                <IconCalendarCheck size={16} />
-                                {isNL ? 'Vandaag gekookt' : 'Cooked today'}
+                                <IconCalendarCheck size={16} style={{ flexShrink: 0 }} />
+                                <span>{isNL ? 'Vandaag gekookt' : 'Cooked today'}</span>
                             </button>
                         </>
                     )}
                     <button
                         type="button"
                         onClick={toggleWakeLock}
-                        className={`btn ${wakeLockEnabled ? '' : 'btn-secondary'}`}
-                        style={{ padding: '8px 10px', fontSize: '0.9rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                        className={`btn recipe-action-pill ${wakeLockEnabled ? '' : 'btn-secondary'}`}
                     >
-                        {wakeLockEnabled ? <IconFlame size={18} /> : <IconSmartphone size={18} />}
-                        {wakeLockEnabled ? (isNL ? 'Scherm blijft aan' : 'Screen stays on') : isNL ? 'Kookmodus' : 'Cook mode'}
+                        {wakeLockEnabled ? (
+                            <IconFlame size={16} style={{ flexShrink: 0 }} />
+                        ) : (
+                            <IconSmartphone size={16} style={{ flexShrink: 0 }} />
+                        )}
+                        <span>
+                            {wakeLockEnabled ? (isNL ? 'Scherm aan' : 'Screen on') : isNL ? 'Kookmodus' : 'Cook mode'}
+                        </span>
                     </button>
                 </div>
             </div>

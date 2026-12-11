@@ -310,9 +310,10 @@ export default function Home() {
                 })()}
 
             <div style={{ marginBottom: '24px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                <div className="home-search-bar">
                     <input
                         type="text"
+                        className="home-search-input"
                         placeholder={
                             isNL
                                 ? 'Zoek op recept, ingrediënt, tag of notitie...'
@@ -320,73 +321,47 @@ export default function Home() {
                         }
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
-                        style={{
-                            flex: '1 1 240px',
-                            padding: '14px 18px',
-                            fontSize: '1.05rem',
-                            borderRadius: 'var(--border-radius)',
-                            border: '2px solid var(--border-color)',
-                            boxShadow: 'var(--shadow-sm)',
-                        }}
                     />
-                    <button
-                        type="button"
-                        onClick={() => setFavoritesOnly((prev) => !prev)}
-                        className={`btn ${favoritesOnly ? '' : 'btn-secondary'}`}
-                        style={{ width: '56px', height: '56px', padding: 0, flexShrink: 0 }}
-                        title={isNL ? 'Alleen favorieten' : 'Favorites only'}
-                        aria-label={isNL ? 'Filter op favorieten' : 'Filter favorites'}
-                        aria-pressed={favoritesOnly}
-                    >
-                        <IconHeart size={20} filled={favoritesOnly} />
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setShowFilters(!showFilters)}
-                        className={`btn ${showFilters || selectedTags.length > 0 ? '' : 'btn-secondary'}`}
-                        style={{
-                            minWidth: '56px',
-                            height: '56px',
-                            padding: selectedTags.length > 0 ? '0 14px' : 0,
-                            flexShrink: 0,
-                        }}
-                        title={isNL ? 'Filters bekijken' : 'View filters'}
-                        aria-label={isNL ? 'Filters bekijken' : 'View filters'}
-                        aria-expanded={showFilters}
-                    >
-                        <IconFilter size={20} />
-                        {selectedTags.length > 0 && (
-                            <span
-                                style={{
-                                    backgroundColor: 'white',
-                                    color: 'var(--primary-color)',
-                                    borderRadius: '50%',
-                                    width: '22px',
-                                    height: '22px',
-                                    fontSize: '0.85rem',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    fontWeight: 'bold',
-                                }}
-                            >
-                                {selectedTags.length}
-                            </span>
-                        )}
-                    </button>
-                    <button
-                        type="button"
-                        onClick={toggleSelectionMode}
-                        className={`btn ${selectionMode ? '' : 'btn-secondary'}`}
-                        style={{ width: '56px', height: '56px', padding: 0, flexShrink: 0 }}
-                        title={t('generateList')}
-                        aria-label={t('generateList')}
-                        aria-pressed={selectionMode}
-                    >
-                        <IconCart size={20} />
-                    </button>
+                    <div className="home-search-actions">
+                        <button
+                            type="button"
+                            onClick={() => setFavoritesOnly((prev) => !prev)}
+                            className={`btn home-search-btn ${favoritesOnly ? '' : 'btn-secondary'}`}
+                            title={isNL ? 'Alleen favorieten' : 'Favorites only'}
+                            aria-label={isNL ? 'Filter op favorieten' : 'Filter favorites'}
+                            aria-pressed={favoritesOnly}
+                        >
+                            <IconHeart size={20} filled={favoritesOnly} style={{ flexShrink: 0 }} />
+                            <span className="home-action-label">{isNL ? 'Favorieten' : 'Favorites'}</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setShowFilters(!showFilters)}
+                            className={`btn home-search-btn ${selectedTags.length > 0 ? 'home-search-btn-badged' : ''} ${showFilters || selectedTags.length > 0 ? '' : 'btn-secondary'}`}
+                            title={isNL ? 'Filters bekijken' : 'View filters'}
+                            aria-label={isNL ? 'Filters bekijken' : 'View filters'}
+                            aria-expanded={showFilters}
+                        >
+                            <IconFilter size={20} style={{ flexShrink: 0 }} />
+                            <span className="home-action-label">{isNL ? 'Filters' : 'Filters'}</span>
+                            {selectedTags.length > 0 && (
+                                <span className="home-filter-badge">{selectedTags.length}</span>
+                            )}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={toggleSelectionMode}
+                            className={`btn home-search-btn ${selectionMode ? '' : 'btn-secondary'}`}
+                            title={t('generateList')}
+                            aria-label={t('generateList')}
+                            aria-pressed={selectionMode}
+                        >
+                            <IconCart size={20} style={{ flexShrink: 0 }} />
+                            <span className="home-action-label">{isNL ? 'Lijst' : 'List'}</span>
+                        </button>
+                    </div>
                     {selectionMode && selectedRecipes.size > 0 && (
-                        <button type="button" onClick={() => setShowPortionModal(true)} className="btn" style={{ padding: '0 20px' }}>
+                        <button type="button" onClick={() => setShowPortionModal(true)} className="btn home-generate-btn">
                             {isNL ? 'Maak Lijst' : 'Generate List'} ({selectedRecipes.size})
                         </button>
                     )}

@@ -410,9 +410,9 @@ export default function Toevoegen() {
                                     required
                                     style={{ ...inputStyle, padding: '16px', marginBottom: '10px' }}
                                 />
-                                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', userSelect: 'none', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-secondary)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-                                    <span>{isNL ? 'Deep Search (Forceer AI video & audio analyse)' : 'Deep Search (Force AI video & audio analysis)'}</span>
-                                    <div style={{ position: 'relative', width: '44px', height: '24px', backgroundColor: deepSearch ? 'var(--primary-color)' : '#ccc', borderRadius: '24px', transition: 'background-color 0.3s' }}>
+                                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', cursor: 'pointer', userSelect: 'none', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-secondary)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+                                    <span style={{ flex: 1, minWidth: 0 }}>{isNL ? 'Deep Search (Forceer AI video & audio analyse)' : 'Deep Search (Force AI video & audio analysis)'}</span>
+                                    <div style={{ position: 'relative', width: '44px', height: '24px', flexShrink: 0, backgroundColor: deepSearch ? 'var(--primary-color)' : '#ccc', borderRadius: '24px', transition: 'background-color 0.3s' }}>
                                         <div style={{ position: 'absolute', top: '2px', left: deepSearch ? '22px' : '2px', width: '20px', height: '20px', backgroundColor: 'white', borderRadius: '50%', transition: 'left 0.3s', boxShadow: '0 2px 4px rgba(0,0,0,0.2)' }} />
                                     </div>
                                     <input
