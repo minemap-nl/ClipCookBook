@@ -1,6 +1,7 @@
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { getYtdlpBinaryPath } from '@/lib/ytdlp-update';
+import { getYtdlpCookieFlags, isYtdlpAuthError } from '@/lib/ytdlp-options';
 
 const execFileAsync = promisify(execFile);
 
@@ -71,6 +72,48 @@ export async function runYtdlp(
         (wrapped as Error & { stderr?: string; stdout?: string; code?: number | string }).stdout = stdout;
         (wrapped as Error & { stderr?: string; stdout?: string; code?: number | string }).code = execErr?.code;
         throw wrapped;
+    }
+}
+
+/**
+ * Run yt-dlp with cookies (when available), automatically falling back to an anonymous
+ * (no-cookies) attempt if the cookie-authenticated request fails with an auth/HTML-checkpoint error.
+ * This prevents stale/challenged cookies.txt from breaking public Instagram/TikTok/YouTube videos.
+ */
+export async function runYtdlpWithCookieFallback(
+    url: string,
+    flags: YtdlpFlags = {},
+    opts?: { timeoutMs?: number; binaryPath?: string; preferNoCookies?: boolean }
+): Promise<{ result: unknown; usedCookies: boolean; cookieFailedError?: Error }> {
+    const cookieFlags = opts?.preferNoCookies ? {} : getYtdlpCookieFlags();
+    const hasCookies = Boolean(cookieFlags.cookies);
+
+    if (!hasCookies) {
+        const result = await runYtdlp(url, flags, opts);
+        return { result, usedCookies: false };
+    }
+
+    try {
+        const result = await runYtdlp(url, { ...flags, ...cookieFlags }, opts);
+        return { result, usedCookies: true };
+    } catch (cookieErr) {
+        if (!isYtdlpAuthError(cookieErr)) {
+            throw cookieErr;
+        }
+        console.warn(
+            `[yt-dlp] Authenticated request with cookies failed (${cookieErr instanceof Error ? cookieErr.message.split('\n')[0] : String(cookieErr)}); retrying without cookies...`
+        );
+        try {
+            const result = await runYtdlp(url, flags, opts);
+            return {
+                result,
+                usedCookies: false,
+                cookieFailedError: cookieErr instanceof Error ? cookieErr : new Error(String(cookieErr)),
+            };
+        } catch {
+            // Re-throw the original cookie error so callers see auth-required context
+            throw cookieErr;
+        }
     }
 }
 

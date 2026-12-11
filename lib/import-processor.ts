@@ -1,4 +1,4 @@
-import ytDlp from '@/lib/ytdlp-exec';
+import { runYtdlpWithCookieFallback } from '@/lib/ytdlp-exec';
 import path from 'path';
 import fs from 'fs';
 import { JSDOM } from 'jsdom';
@@ -25,13 +25,14 @@ import {
     isInstagramShareUrl,
     isInstagramUrl,
     resolveSocialShortUrl,
+    shortcodeFromYtdlpError,
 } from '@/lib/instagram-public-meta';
 import {
     formatYtdlpError,
     getYtdlpCookiesPath,
     isYtdlpAuthError,
+    isYtdlpNoVideoError,
     isYtdlpTransientError,
-    withYtdlpCookies,
 } from '@/lib/ytdlp-options';
 import { noteYtdlpAuthOutcome } from '@/lib/ytdlp-cookies-alert';
 import { rankThumbnailCandidatesAI } from '@/lib/thumbnail-ai';
@@ -247,24 +248,56 @@ export async function processImportJob(jobId: string): Promise<void> {
 
             let cleanDesc = '';
             let usedTextOnlyFallback = false;
+            let preferNoCookiesForVideo = false;
 
             try {
-                const rawInfo = (await ytDlp(
-                    workingUrl,
-                    withYtdlpCookies({ dumpSingleJson: true, noWarnings: true, noPlaylist: true })
-                )) as { title?: string; description?: string; thumbnail?: string; portions?: number };
+                const { result: rawInfoResult, usedCookies, cookieFailedError } =
+                    await runYtdlpWithCookieFallback(workingUrl, {
+                        dumpSingleJson: true,
+                        noWarnings: true,
+                        noPlaylist: true,
+                    });
+                const rawInfo = rawInfoResult as {
+                    title?: string;
+                    description?: string;
+                    thumbnail?: string;
+                    portions?: number;
+                };
                 info = rawInfo;
                 cleanDesc = sanitizeText(info.description || info.title || '');
-                await noteYtdlpAuthOutcome(true);
+                if (cookieFailedError) {
+                    preferNoCookiesForVideo = true;
+                    await noteYtdlpAuthOutcome(false, cookieFailedError.message);
+                } else if (usedCookies) {
+                    await noteYtdlpAuthOutcome(true);
+                }
             } catch (ytErr) {
-                if (isInstagramUrl(workingUrl) && isYtdlpAuthError(ytErr)) {
-                    await noteYtdlpAuthOutcome(false, ytErr instanceof Error ? ytErr.message : String(ytErr));
-                    console.warn('[extract] yt-dlp blocked for Instagram; trying public meta fallback');
+                const ytErrMsg = ytErr instanceof Error ? ytErr.message : String(ytErr);
+                const isNoVideoPost = isYtdlpNoVideoError(ytErr);
+                const isAuthBlock = isYtdlpAuthError(ytErr);
+
+                if (isInstagramUrl(workingUrl) && (isAuthBlock || isNoVideoPost)) {
+                    if (isAuthBlock) {
+                        await noteYtdlpAuthOutcome(false, ytErrMsg);
+                    }
+                    console.warn(
+                        isNoVideoPost
+                            ? '[extract] Instagram photo/carousel post detected (no video); fetching public caption & cover'
+                            : '[extract] yt-dlp blocked for Instagram; trying public meta fallback'
+                    );
                     await prisma.importJob.update({
                         where: { id: jobId },
-                        data: { message: 'Instagram blokkeert video; beschrijving ophalen...' },
+                        data: {
+                            message: isNoVideoPost
+                                ? 'Instagram-fotopost herkend; beschrijving en foto ophalen...'
+                                : 'Instagram blokkeert video; beschrijving ophalen...',
+                        },
                     });
-                    const meta = await fetchInstagramPublicMeta(workingUrl);
+                    const errCode = shortcodeFromYtdlpError(ytErrMsg);
+                    const metaLookupUrl = errCode
+                        ? `https://www.instagram.com/p/${errCode}/`
+                        : workingUrl;
+                    const meta = await fetchInstagramPublicMeta(metaLookupUrl);
                     cleanDesc = sanitizeText([meta.title, meta.description].filter(Boolean).join('\n\n'));
                     if (meta.thumbnailUrl) {
                         const ok = await downloadThumbnail(meta.thumbnailUrl, thumbPath);
@@ -292,8 +325,8 @@ export async function processImportJob(jobId: string): Promise<void> {
                         );
                     }
                 } else {
-                    if (isYtdlpAuthError(ytErr)) {
-                        await noteYtdlpAuthOutcome(false, ytErr instanceof Error ? ytErr.message : String(ytErr));
+                    if (isAuthBlock) {
+                        await noteYtdlpAuthOutcome(false, ytErrMsg);
                     }
                     throw ytErr;
                 }
@@ -318,18 +351,23 @@ export async function processImportJob(jobId: string): Promise<void> {
                     data: { message: 'Video downloaden en recept schrijven...' },
                 });
 
-                const videoPromise = ytDlp(
+                const videoPromise = runYtdlpWithCookieFallback(
                     workingUrl,
-                    withYtdlpCookies({
+                    {
                         output: outputPath,
                         format: 'bestvideo[vcodec^=avc1][ext=mp4]+bestaudio[ext=m4a]/bestvideo[vcodec^=avc1]+bestaudio/best[ext=mp4]/best',
                         mergeOutputFormat: 'mp4',
                         noPlaylist: true,
-                    })
+                    },
+                    { preferNoCookies: preferNoCookiesForVideo }
                 )
-                    .then(async () => {
+                    .then(async ({ usedCookies, cookieFailedError }) => {
                         finalVideoPath = `/api/v/${path.parse(videoName).name}`;
-                        await noteYtdlpAuthOutcome(true);
+                        if (cookieFailedError) {
+                            await noteYtdlpAuthOutcome(false, cookieFailedError.message);
+                        } else if (usedCookies) {
+                            await noteYtdlpAuthOutcome(true);
+                        }
                         try {
                             const isAi = isAiProcessingEnabled();
                             const timestamps = isAi
@@ -685,6 +723,8 @@ export async function promoteLegacyFailedImportsOnStartup(): Promise<number> {
                 { errorCode: null },
                 { error: { contains: 'crossSpawn._parse' } },
                 { error: { contains: 'Received type number' } },
+                { error: { contains: '<!DOCTYPE' } },
+                { error: { contains: 'There is no video in this post' } },
             ],
             createdAt: { gte: thirtyDaysAgo },
             url: { startsWith: 'http' },
@@ -705,7 +745,10 @@ export async function promoteLegacyFailedImportsOnStartup(): Promise<number> {
     for (const job of legacyErrors) {
         const errText = job.error || '';
         const wasRunnerBug =
-            errText.includes('crossSpawn._parse') || errText.includes('Received type number');
+            errText.includes('crossSpawn._parse') ||
+            errText.includes('Received type number') ||
+            errText.includes('<!DOCTYPE') ||
+            errText.includes('There is no video in this post');
         const { code, retryable } = classifyImportError(new Error(errText), job.url);
         const isShareLink = isInstagramShareUrl(job.url);
 

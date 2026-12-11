@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import fs from 'fs';
 import { buildYtdlpArgs, runYtdlp } from './ytdlp-exec';
 import { getYtdlpBinaryPath } from './ytdlp-update';
+import { isYtdlpAuthError, isYtdlpNoVideoError } from './ytdlp-options';
+import { shortcodeFromYtdlpError } from './instagram-public-meta';
 
 describe('ytdlp-exec (native execFile wrapper)', () => {
     test('serializes camelCase flags into kebab-case CLI argv with -- URL separator', () => {
@@ -50,5 +52,21 @@ describe('ytdlp-exec (native execFile wrapper)', () => {
         await expect(
             runYtdlp('https://example.com', {}, { binaryPath: 'nonexistent-ytdlp-binary-xyz' })
         ).rejects.toThrow();
+    });
+
+    test('recognizes Instagram <!DOCTYPE HTML response as auth error and no-video post errors', () => {
+        expect(
+            isYtdlpAuthError(
+                new Error(
+                    `ERROR: [Instagram] DgNaQsIIg3R: Failed to parse JSON (caused by JSONDecodeError("Expecting value in '<!DOCTYPE ': line 1 column 1 (char 0)"))`
+                )
+            )
+        ).toBe(true);
+        expect(
+            isYtdlpNoVideoError(new Error('ERROR: [Instagram] DgXrSuOozH3: There is no video in this post'))
+        ).toBe(true);
+        expect(
+            shortcodeFromYtdlpError('ERROR: [Instagram] DgXrSuOozH3: There is no video in this post')
+        ).toBe('DgXrSuOozH3');
     });
 });

@@ -2,7 +2,7 @@ import path from 'path';
 import fs from 'fs/promises';
 import { prisma } from '@/lib/prisma';
 import { getSmtpAlertTo, isSmtpConfigured, sendAdminAlertEmail } from '@/lib/smtp';
-import { withYtdlpCookies, isYtdlpAuthError } from '@/lib/ytdlp-options';
+import { isYtdlpAuthError } from '@/lib/ytdlp-options';
 import { noteYtdlpAuthOutcome } from '@/lib/ytdlp-cookies-alert';
 
 /** Same format preference as `app/api/extract/route.ts` for consistent MP4 output. */
@@ -92,16 +92,20 @@ function isRecoverableOriginalUrl(trimmed: string): boolean {
 
 async function tryYtdlpToFile(sourceUrl: string, destPath: string): Promise<boolean> {
     try {
-        const ytDlp = (await import('@/lib/ytdlp-exec')).default;
-        await ytDlp(sourceUrl, withYtdlpCookies({
+        const { runYtdlpWithCookieFallback } = await import('@/lib/ytdlp-exec');
+        const { usedCookies, cookieFailedError } = await runYtdlpWithCookieFallback(sourceUrl, {
             output: destPath,
             format: YT_DLP_FORMAT,
             mergeOutputFormat: 'mp4',
             noPlaylist: true,
             noWarnings: true,
-        }));
+        });
         if (await fileExists(destPath)) {
-            await noteYtdlpAuthOutcome(true);
+            if (cookieFailedError) {
+                await noteYtdlpAuthOutcome(false, cookieFailedError.message);
+            } else if (usedCookies) {
+                await noteYtdlpAuthOutcome(true);
+            }
             return true;
         }
         console.error(
