@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { LanguageProvider } from '@/lib/i18n';
 import { getTranslation } from '@/lib/translations';
+import HeaderControls from '@/components/HeaderControls';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,7 +49,8 @@ export default function RootLayout({
                             />
                             <span style={{ marginLeft: '10px' }}>{process.env.APP_NAME || 'ClipCookBook'}</span>
                         </Link>
-                        <nav className="flex items-center gap-3">
+                        <nav className="flex items-center gap-2" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <HeaderControls />
                             <Link href="/toevoegen" className="btn btn-secondary header-add-btn">
                                 {getTranslation('add', lang)}
                             </Link>

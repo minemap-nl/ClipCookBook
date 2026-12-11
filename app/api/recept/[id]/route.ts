@@ -102,7 +102,19 @@ export async function PUT(req: Request, props: { params: Promise<{ id: string }>
     try {
         const params = await props.params;
         const body = await req.json();
-        const { title, description, tags, portions, ingredients, steps, thumbnailPath, suggestedThumbnails, editMedia } = body;
+        const {
+            title,
+            description,
+            tags,
+            portions,
+            prepTimeMinutes,
+            cookTimeMinutes,
+            ingredients,
+            steps,
+            thumbnailPath,
+            suggestedThumbnails,
+            editMedia,
+        } = body;
 
         let finalThumbnailPath: string | undefined | null = undefined;
         let finalVideoPath: string | undefined | null = undefined;
@@ -174,12 +186,23 @@ export async function PUT(req: Request, props: { params: Promise<{ id: string }>
             if (!currentRecipe) return null;
 
             const safePortions = Math.max(1, Math.min(100, parseInt(String(portions ?? currentRecipe.portions), 10) || 4));
+            const parseMinutes = (val: unknown): number | null | undefined => {
+                if (val === undefined) return undefined;
+                if (val === null || val === '') return null;
+                const n = parseInt(String(val), 10);
+                if (!Number.isFinite(n) || n < 0) return null;
+                return Math.min(1440, n);
+            };
             const updateData: Record<string, unknown> = {
                 title: typeof title === 'string' ? sanitizeText(title) : currentRecipe.title,
                 description: typeof description === 'string' ? sanitizeText(description) : description === null ? null : currentRecipe.description,
                 tags: typeof tags === 'string' ? sanitizeText(tags) : tags === null ? null : currentRecipe.tags,
                 portions: safePortions,
             };
+            const parsedPrep = parseMinutes(prepTimeMinutes);
+            const parsedCook = parseMinutes(cookTimeMinutes);
+            if (parsedPrep !== undefined) updateData.prepTimeMinutes = parsedPrep;
+            if (parsedCook !== undefined) updateData.cookTimeMinutes = parsedCook;
 
             if (finalThumbnailPath !== undefined) {
                 updateData.thumbnailPath = finalThumbnailPath;
@@ -246,6 +269,57 @@ export async function PUT(req: Request, props: { params: Promise<{ id: string }>
     } catch (e) {
         console.error('Update error:', e);
         return NextResponse.json({ error: 'Fout bij opslaan' }, { status: 500 });
+    }
+}
+
+export async function PATCH(req: Request, props: { params: Promise<{ id: string }> }) {
+    const trust = await isTrustedAdminRequest(req);
+    if (!trust.ok) {
+        return NextResponse.json({ error: 'Niet geautoriseerd' }, { status: 401 });
+    }
+
+    try {
+        const params = await props.params;
+        const body = (await req.json()) as Record<string, unknown>;
+        const data: Record<string, unknown> = {};
+
+        if (typeof body.isFavorite === 'boolean') {
+            data.isFavorite = body.isFavorite;
+        }
+        if (body.notes === null) {
+            data.notes = null;
+        } else if (typeof body.notes === 'string') {
+            data.notes = sanitizeText(body.notes).slice(0, 5000);
+        }
+        if (body.lastCookedAt === null) {
+            data.lastCookedAt = null;
+        } else if (typeof body.lastCookedAt === 'string') {
+            const dt = new Date(body.lastCookedAt);
+            if (!Number.isNaN(dt.getTime())) data.lastCookedAt = dt;
+        }
+        for (const field of ['prepTimeMinutes', 'cookTimeMinutes'] as const) {
+            if (body[field] === null || body[field] === '') {
+                data[field] = null;
+            } else if (typeof body[field] === 'number' || typeof body[field] === 'string') {
+                const n = parseInt(String(body[field]), 10);
+                if (Number.isFinite(n) && n >= 0) data[field] = Math.min(1440, n);
+            }
+        }
+
+        if (Object.keys(data).length === 0) {
+            return NextResponse.json({ error: 'Geen geldige velden om bij te werken' }, { status: 400 });
+        }
+
+        const updated = await prisma.recipe.update({
+            where: { id: params.id },
+            data,
+            include: { ingredients: true, steps: { orderBy: { order: 'asc' } } },
+        });
+
+        return NextResponse.json(updated);
+    } catch (e) {
+        console.error('Patch recipe error:', e);
+        return NextResponse.json({ error: 'Fout bij bijwerken' }, { status: 500 });
     }
 }
 

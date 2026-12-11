@@ -3,7 +3,7 @@ import type { NextRequest } from 'next/server';
 import { isLocalOrHomeRequest, timingSafeEqualStr, verifyAuthToken } from '@/lib/request-trust';
 
 // Public routes accessible without login
-const PUBLIC_PREFIXES = ['/login', '/api/login', '/share/', '/manifest.json', '/manifest.webmanifest', '/favicon.ico', '/icon-', '/apple-icon'];
+const PUBLIC_PREFIXES = ['/login', '/api/login', '/api/logout', '/api/auth/session', '/share/', '/manifest.json', '/manifest.webmanifest', '/favicon.ico', '/icon-', '/apple-icon'];
 
 // Safe static asset extensions (only outside /api/)
 const PUBLIC_STATIC_EXT_RE = /\.(?:svg|png|jpe?g|webp|gif|ico|mp3|css|js|woff2?|map|webmanifest)$/i;

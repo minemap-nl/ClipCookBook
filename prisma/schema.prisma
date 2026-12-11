@@ -19,6 +19,11 @@ model Recipe {
   suggestedThumbnails String?
   media               String?      // Separate column for the Media Gallery Array
   portions            Int          @default(4)
+  isFavorite          Boolean      @default(false)
+  notes               String?
+  prepTimeMinutes     Int?
+  cookTimeMinutes     Int?
+  lastCookedAt        DateTime?
   ingredients         Ingredient[]
   steps               Step[]
   createdAt           DateTime     @default(now())
