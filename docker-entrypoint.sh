@@ -26,9 +26,16 @@ echo "=== Database Setup ==="
 echo "DATABASE_URL: $DATABASE_URL"
 echo "Schema: /app/prisma/schema.prisma"
 
-# Show DB file size so empty/missing mounts are obvious in logs
+# Pre-migration safety backup before running prisma db push
 if [ -f /app/data/dev.db ]; then
   ls -lah /app/data/dev.db /app/data/dev.db-* 2>/dev/null || ls -lah /app/data/dev.db
+  STAMP=$(date -u +"%Y%m%dT%H%M%SZ")
+  PRE_MIGRATE_BACKUP="/app/backups/pre-migrate-${STAMP}.sqlite"
+  if su-exec nextjs cp /app/data/dev.db "$PRE_MIGRATE_BACKUP" 2>/dev/null; then
+    echo "Created pre-migration DB snapshot: $PRE_MIGRATE_BACKUP"
+    # Keep only the 5 most recent pre-migration snapshots
+    ls -1t /app/backups/pre-migrate-*.sqlite 2>/dev/null | tail -n +6 | xargs -r rm -f || true
+  fi
 else
   echo "WARNING: /app/data/dev.db not found — a new empty database will be created."
 fi

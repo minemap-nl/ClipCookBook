@@ -1,0 +1,59 @@
+name: CI Tests
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install ffmpeg for unit tests
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install dependencies (root)
+        run: bun install --frozen-lockfile
+
+      - name: Install dependencies (instagram-cookies helper)
+        working-directory: tools/instagram-cookies
+        run: bun install --frozen-lockfile
+
+      - name: Generate Prisma Client
+        env:
+          DATABASE_URL: "file:./dev.db"
+        run: bunx prisma generate
+
+      - name: TypeScript typecheck
+        run: bunx tsc --noEmit
+
+      - name: ESLint
+        run: bun run lint
+
+      - name: Run unit tests
+        run: bun test
+
+      - name: Security audit (fail on high/critical)
+        run: |
+          bun audit --audit-level=high
+          (cd tools/instagram-cookies && bun audit --audit-level=high)
+
+      - name: Production build
+        env:
+          DATABASE_URL: "file:./dev.db"
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: bun run build

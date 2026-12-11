@@ -1,0 +1,147 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "timezone": "Europe/Amsterdam",
+  "schedule": [
+    "before 9am on Monday"
+  ],
+  "semanticCommits": "enabled",
+  "semanticCommitType": "chore",
+  "semanticCommitScope": "deps",
+  "ignoreUnstable": true,
+  "lockFileMaintenance": {
+    "enabled": false
+  },
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": [
+      "security"
+    ],
+    "schedule": [
+      "at any time"
+    ],
+    "semanticCommitType": "fix",
+    "semanticCommitScope": "deps",
+    "automerge": true,
+    "automergeType": "pr"
+  },
+  "packageRules": [
+    {
+      "description": "Keep all Prisma packages aligned in a single PR and wait for stable releases (ignore 8.0.0-rc.*)",
+      "matchPackageNames": [
+        "prisma",
+        "/^@prisma\\//"
+      ],
+      "groupName": "prisma",
+      "ignoreUnstable": true
+    },
+    {
+      "description": "Keep effect on v3.x while on Prisma 7 (effect@4 breaks Prisma 7 CLI)",
+      "matchPackageNames": [
+        "effect"
+      ],
+      "allowedVersions": "<4"
+    },
+    {
+      "description": "Keep TypeScript <6.1 until eslint-config-next supports TS 7",
+      "matchPackageNames": [
+        "typescript"
+      ],
+      "allowedVersions": "<6.1"
+    },
+    {
+      "description": "Keep undici on v7.x to avoid conflicting Node/Next peer ranges",
+      "matchPackageNames": [
+        "undici"
+      ],
+      "allowedVersions": "<8"
+    },
+    {
+      "description": "Safe weekly runtime patch & Dockerfile base image updates: automerge + trigger GHCR Docker release",
+      "matchFileNames": [
+        "package.json",
+        "Dockerfile"
+      ],
+      "matchDepTypes": [
+        "dependencies",
+        "final",
+        "stage"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "digest"
+      ],
+      "groupName": "runtime & docker patches",
+      "groupSlug": "runtime-patches",
+      "semanticCommitType": "chore",
+      "semanticCommitScope": "deps-runtime",
+      "schedule": [
+        "before 9am on Monday"
+      ],
+      "automerge": true,
+      "automergeType": "pr"
+    },
+    {
+      "description": "Weekly devDependencies, local tools, and GitHub Actions minor/patch updates: automerge without rebuilding production Docker image",
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "matchDepTypes": [
+        "devDependencies",
+        "action"
+      ],
+      "groupName": "dev & tooling dependencies",
+      "groupSlug": "dev-tooling",
+      "semanticCommitType": "chore",
+      "semanticCommitScope": "deps-dev",
+      "schedule": [
+        "before 9am on Monday"
+      ],
+      "automerge": true,
+      "automergeType": "pr"
+    },
+    {
+      "description": "Local Playwright cookie helper tool: automerge minor/patch without rebuilding Docker image",
+      "matchFileNames": [
+        "tools/instagram-cookies/package.json"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "dev & tooling dependencies",
+      "groupSlug": "dev-tooling",
+      "semanticCommitType": "chore",
+      "semanticCommitScope": "deps-dev",
+      "schedule": [
+        "before 9am on Monday"
+      ],
+      "automerge": true,
+      "automergeType": "pr"
+    },
+    {
+      "description": "Runtime minor updates require quick manual PR review before merging",
+      "matchFileNames": [
+        "package.json"
+      ],
+      "matchDepTypes": [
+        "dependencies"
+      ],
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "groupName": "runtime minor dependencies",
+      "groupSlug": "runtime-minor",
+      "semanticCommitType": "chore",
+      "semanticCommitScope": "deps-minor",
+      "schedule": [
+        "before 9am on Monday"
+      ],
+      "automerge": false
+    }
+  ]
+}

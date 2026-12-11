@@ -1,0 +1,223 @@
+name: Dependency Release & GHCR Push
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Release- of testmodus"
+        required: true
+        default: dry-run-build
+        type: choice
+        options:
+          - dry-run-build
+          - release-patch
+          - release-minor
+          - release-major
+          - rebuild-existing-tag
+      tag:
+        description: "Bestaande tag om opnieuw te bouwen (alleen bij rebuild-existing-tag)"
+        required: false
+        default: v2.00.00
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+  security-events: write
+
+jobs:
+  version-and-build:
+    runs-on: ubuntu-latest
+    # Push: alleen security fixes (`fix(deps)`) of veilige runtime/Docker patches (`chore(deps-runtime)`).
+    # devDependencies (`chore(deps-dev)`) triggeren GEEN onnodige Docker-rebuild.
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event_name == 'push' &&
+        (
+          startsWith(github.event.head_commit.message, 'fix(deps)') ||
+          startsWith(github.event.head_commit.message, 'chore(deps-runtime)')
+        )
+      )
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'rebuild-existing-tag' && inputs.tag || github.ref }}
+
+      - name: Bepaal versienummer (NexoShare vX.YY.ZZ tag + geldige SemVer voor package.json)
+        id: versioning
+        run: |
+          set -euo pipefail
+
+          MODE="${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'release-patch' }}"
+
+          if [ "$MODE" = "rebuild-existing-tag" ]; then
+            RAW_TAG="${{ inputs.tag }}"
+            RAW_TAG="${RAW_TAG#v}"
+            RAW_TAG="${RAW_TAG#.}"
+            NEW_TAG="v${RAW_TAG}"
+            IFS='.' read -r MAJOR FEATURE PATCH <<< "${RAW_TAG}"
+            NEW_SEMVER="$((10#${MAJOR:-2})).$((10#${FEATURE:-0})).$((10#${PATCH:-0}))"
+            echo "Handmatige rebuild van bestaande tag: $NEW_TAG (semver=$NEW_SEMVER)"
+          elif [ "$MODE" = "dry-run-build" ]; then
+            NEW_TAG="test-build"
+            NEW_SEMVER="0.0.0-test"
+            echo "Dry-run build (geen push naar GHCR)"
+          else
+            # Ondersteun zowel 3-delige NexoShare tags (v2.00.01) als legacy 2-delige tags (v1.16)
+            LATEST_TAG=$(git tag -l 'v*' --sort=-v:refname | grep -E '^v\.?[0-9]+\.[0-9]+(\.[0-9]+)?$' | head -n1 || true)
+            if [ -z "${LATEST_TAG}" ]; then
+              LATEST_TAG="v2.00.00"
+            fi
+            echo "Laatste tag: $LATEST_TAG"
+
+            WITHOUT_V="${LATEST_TAG#v}"
+            WITHOUT_V="${WITHOUT_V#.}"
+            IFS='.' read -r MAJOR FEATURE PATCH <<< "${WITHOUT_V}"
+            MAJOR=$((10#${MAJOR:-2}))
+            FEATURE=$((10#${FEATURE:-0}))
+            PATCH=$((10#${PATCH:-0}))
+
+            if [ "$MODE" = "release-major" ]; then
+              MAJOR=$((MAJOR + 1))
+              FEATURE=0
+              PATCH=0
+            elif [ "$MODE" = "release-minor" ]; then
+              FEATURE=$((FEATURE + 1))
+              PATCH=0
+            else
+              PATCH=$((PATCH + 1))
+            fi
+
+            NEW_TAG=$(printf "v%d.%02d.%02d" "$MAJOR" "$FEATURE" "$PATCH")
+            NEW_SEMVER="${MAJOR}.${FEATURE}.${PATCH}"
+            echo "Nieuwe release tag: $NEW_TAG (package.json semver: $NEW_SEMVER)"
+          fi
+
+          echo "NEW_TAG=$NEW_TAG" >> "$GITHUB_ENV"
+          echo "NEW_SEMVER=$NEW_SEMVER" >> "$GITHUB_ENV"
+
+          if [ "$MODE" = "dry-run-build" ]; then
+            echo "PUSH_IMAGE=false" >> "$GITHUB_ENV"
+            echo "CREATE_RELEASE=false" >> "$GITHUB_ENV"
+          elif [ "$MODE" = "rebuild-existing-tag" ]; then
+            echo "PUSH_IMAGE=true" >> "$GITHUB_ENV"
+            echo "CREATE_RELEASE=false" >> "$GITHUB_ENV"
+          else
+            echo "PUSH_IMAGE=true" >> "$GITHUB_ENV"
+            echo "CREATE_RELEASE=true" >> "$GITHUB_ENV"
+          fi
+
+      - name: Sync package.json version
+        if: env.CREATE_RELEASE == 'true'
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp)
+          jq --arg v "$NEW_SEMVER" '.version = $v' package.json > "$tmp"
+          mv "$tmp" package.json
+
+      - name: Commit version bump (if changed)
+        if: env.CREATE_RELEASE == 'true'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json
+          if git diff --staged --quiet; then
+            echo "Geen version-wijzigingen om te committen"
+          else
+            git commit -m "chore(release): ${NEW_TAG}"
+            git push
+          fi
+
+      - name: Genereer GitHub Release
+        if: env.CREATE_RELEASE == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${NEW_TAG}" \
+            --generate-notes \
+            --title "ClipCookBook ${NEW_TAG}" \
+            --notes "Automatic security/patch release (${NEW_TAG})."
+
+      - name: Log in to GHCR
+        if: env.PUSH_IMAGE == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lowercase image name
+        run: echo "REPO=$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build local Docker image for Trivy scan
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: clipcookbook:scan
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Trivy container vulnerability scan
+        uses: aquasecurity/trivy-action@0.28.0
+        continue-on-error: true
+        with:
+          image-ref: clipcookbook:scan
+          format: table
+          exit-code: "0"
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
+
+      - name: Build and push Docker image to GHCR
+        if: env.PUSH_IMAGE == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          cache-from: type=gha
+          tags: |
+            ghcr.io/${{ env.REPO }}:${{ env.NEW_TAG }}
+            ghcr.io/${{ env.REPO }}:latest
+
+      - name: Make GHCR package public
+        if: env.PUSH_IMAGE == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          OWNER="${{ github.repository_owner }}"
+          PKG="${REPO##*/}"
+          OWNER_TYPE=$(gh api "users/${OWNER}" --jq .type)
+          if [ "$OWNER_TYPE" = "Organization" ]; then
+            API="orgs/${OWNER}/packages/container/${PKG}"
+          else
+            API="users/${OWNER}/packages/container/${PKG}"
+          fi
+
+          VIS=""
+          for _ in 1 2 3 4 5; do
+            VIS=$(gh api "$API" --jq '.visibility' 2>/dev/null || true)
+            if [ -n "$VIS" ]; then
+              break
+            fi
+            sleep 2
+          done
+
+          echo "GHCR ${OWNER}/${PKG} (${OWNER_TYPE}) via ${API}: ${VIS:-not-found}"
+          if [ "$VIS" = "public" ] || [ -z "$VIS" ]; then
+            exit 0
+          fi
+
+          gh api --method PATCH "$API" -f visibility=public
+          echo "Package is now public."
