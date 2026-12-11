@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { LanguageProvider } from '@/lib/i18n';
 import { getTranslation } from '@/lib/translations';
+import { resolveDefaultTheme } from '@/lib/theme';
 import HeaderControls from '@/components/HeaderControls';
 
 export const dynamic = 'force-dynamic';
@@ -33,8 +34,11 @@ export default function RootLayout({
 }: {
     children: React.ReactNode;
 }) {
+    const defaultTheme = resolveDefaultTheme(process.env.DEFAULT_THEME);
+    const ssrTheme = defaultTheme === 'dark' ? 'dark' : 'light';
+
     return (
-        <html lang={lang} className={poppins.variable} suppressHydrationWarning>
+        <html lang={lang} data-theme={ssrTheme} className={poppins.variable} suppressHydrationWarning>
             <body>
                 <LanguageProvider lang={lang}>
                     <header className="header">
@@ -50,7 +54,7 @@ export default function RootLayout({
                             <span style={{ marginLeft: '10px' }}>{process.env.APP_NAME || 'ClipCookBook'}</span>
                         </Link>
                         <nav className="flex items-center gap-2" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <HeaderControls />
+                            <HeaderControls defaultTheme={defaultTheme} />
                             <Link href="/toevoegen" className="btn btn-secondary header-add-btn">
                                 {getTranslation('add', lang)}
                             </Link>

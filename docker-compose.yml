@@ -16,6 +16,8 @@ services:
     environment:
       - DATABASE_URL=file:/app/data/dev.db
       - LANGUAGE=en # UI Language ('en' or 'nl')
+      # Optional: 'light' (default), 'dark', or 'system'
+      # - DEFAULT_THEME=light
       - PROCESS_METHOD=ai # Set to 'manual' to disable AI features
       - GEMINI_API_KEY=your-gemini-api-key # https://aistudio.google.com/
       # Optional override (default: gemini-3.5-flash)

@@ -4,21 +4,33 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useI18n } from '@/lib/i18n';
 import { IconLogOut, IconMoon, IconSun } from '@/components/ui-icons';
-
-type ThemeMode = 'light' | 'dark';
+import {
+    resolveInitialTheme,
+    type DefaultThemeSetting,
+    type ThemeMode,
+} from '@/lib/theme';
 
 const STORAGE_KEY = 'clipcookbook-theme';
 
-export default function HeaderControls() {
+export default function HeaderControls({
+    defaultTheme = 'light',
+}: {
+    defaultTheme?: DefaultThemeSetting;
+}) {
     const { isNL } = useI18n();
     const router = useRouter();
-    const [theme, setTheme] = useState<ThemeMode>('light');
+    const [theme, setTheme] = useState<ThemeMode>(defaultTheme === 'dark' ? 'dark' : 'light');
     const [loggedInByCookie, setLoggedInByCookie] = useState(false);
 
     useEffect(() => {
-        const stored = window.localStorage.getItem(STORAGE_KEY) as ThemeMode | null;
-        const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-        const initial: ThemeMode = stored === 'dark' || stored === 'light' ? stored : prefersDark ? 'dark' : 'light';
+        let stored: string | null = null;
+        try {
+            stored = window.localStorage.getItem(STORAGE_KEY);
+        } catch {
+            // ignore storage errors
+        }
+        const prefersDark = Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+        const initial = resolveInitialTheme({ stored, defaultTheme, prefersDark });
         document.documentElement.dataset.theme = initial;
 
         const raf = requestAnimationFrame(() => {
@@ -33,7 +45,7 @@ export default function HeaderControls() {
             .catch(() => {});
 
         return () => cancelAnimationFrame(raf);
-    }, []);
+    }, [defaultTheme]);
 
     const toggleTheme = () => {
         const next: ThemeMode = theme === 'dark' ? 'light' : 'dark';
