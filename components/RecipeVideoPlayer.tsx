@@ -4,6 +4,13 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { SafeVideo } from '@/components/SafeMedia';
 import { useI18n } from '@/lib/i18n';
 import {
+    createInitialTapGestureState,
+    DOUBLE_TAP_WINDOW_MS,
+    getTapZone,
+    shouldChainSkipOnPointerDown,
+    type TapZone,
+} from '@/lib/video-gestures';
+import {
     IconForward5,
     IconMaximize,
     IconMinimize,
@@ -27,8 +34,6 @@ interface RecipeVideoPlayerProps {
 }
 
 const SPEED_OPTIONS = [1, 1.25, 1.5, 0.75] as const;
-const DOUBLE_TAP_WINDOW_MS = 260;
-const MULTI_TAP_CHAIN_MS = 650;
 const HOLD_FOR_2X_MS = 380;
 const MOVE_CANCEL_PX = 12;
 
@@ -70,10 +75,14 @@ export default function RecipeVideoPlayer({
     const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const seekOverlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const lastTapSideRef = useRef<'left' | 'right' | null>(null);
-    const lastTapAtRef = useRef(0);
-    const accumulatedSkipRef = useRef(0);
-    const pointerDownRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+    const gestureStateRef = useRef(createInitialTapGestureState());
+    const pointerDownRef = useRef<{
+        x: number;
+        y: number;
+        moved: boolean;
+        zone: TapZone;
+        isChainedSkip: boolean;
+    } | null>(null);
     const holdActiveRef = useRef(false);
     const preHoldRateRef = useRef<number>(1);
 
@@ -126,9 +135,9 @@ export default function RecipeVideoPlayer({
         if (seekOverlayTimerRef.current) clearTimeout(seekOverlayTimerRef.current);
         seekOverlayTimerRef.current = setTimeout(() => {
             setSeekOverlay(null);
-            accumulatedSkipRef.current = 0;
-            lastTapSideRef.current = null;
-        }, 750);
+            gestureStateRef.current.accumulatedSkip = 0;
+            gestureStateRef.current.lastTapSide = null;
+        }, 850);
     }, []);
 
     const endHold2x = useCallback(() => {
@@ -146,20 +155,48 @@ export default function RecipeVideoPlayer({
         }
     }, []);
 
+    const computeZone = (clientX: number): TapZone => {
+        const stage = stageRef.current;
+        if (!stage) return 'center';
+        const rect = stage.getBoundingClientRect();
+        const ratio = rect.width > 0 ? (clientX - rect.left) / rect.width : 0.5;
+        return getTapZone(ratio);
+    };
+
     const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
         if (e.pointerType === 'mouse' && e.button !== 0) return;
-        pointerDownRef.current = { x: e.clientX, y: e.clientY, moved: false };
+        const zone = computeZone(e.clientX);
+        const now = Date.now();
+        const isChainedSkip = shouldChainSkipOnPointerDown(gestureStateRef.current, zone, now);
+
+        if (isChainedSkip) {
+            // Cancel pending single-tap play/pause IMMEDIATELY on pointerDown so it can never fire mid-tap!
+            if (singleTapTimerRef.current) {
+                clearTimeout(singleTapTimerRef.current);
+                singleTapTimerRef.current = null;
+            }
+            gestureStateRef.current.hasPendingSingleTap = false;
+        }
+
+        pointerDownRef.current = { x: e.clientX, y: e.clientY, moved: false, zone, isChainedSkip };
 
         if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
-        holdTimerRef.current = setTimeout(() => {
-            const v = innerVideoRef.current;
-            if (!v || v.paused || v.ended) return;
-            if (pointerDownRef.current?.moved) return;
-            preHoldRateRef.current = v.playbackRate;
-            v.playbackRate = 2;
-            holdActiveRef.current = true;
-            setIsHolding2x(true);
-        }, HOLD_FOR_2X_MS);
+        if (!isChainedSkip) {
+            holdTimerRef.current = setTimeout(() => {
+                const v = innerVideoRef.current;
+                if (!v || v.paused || v.ended) return;
+                if (pointerDownRef.current?.moved) return;
+                if (singleTapTimerRef.current) {
+                    clearTimeout(singleTapTimerRef.current);
+                    singleTapTimerRef.current = null;
+                    gestureStateRef.current.hasPendingSingleTap = false;
+                }
+                preHoldRateRef.current = v.playbackRate;
+                v.playbackRate = 2;
+                holdActiveRef.current = true;
+                setIsHolding2x(true);
+            }, HOLD_FOR_2X_MS);
+        }
     };
 
     const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -189,52 +226,41 @@ export default function RecipeVideoPlayer({
         }
         if (down?.moved) return;
 
-        const stage = stageRef.current;
-        if (!stage) {
-            togglePlay();
+        const zone = down?.zone ?? computeZone(e.clientX);
+        const now = Date.now();
+
+        if (down?.isChainedSkip && (zone === 'left' || zone === 'right')) {
+            gestureStateRef.current.accumulatedSkip += 5;
+            gestureStateRef.current.lastTapSide = zone;
+            gestureStateRef.current.lastTapAt = now;
+            gestureStateRef.current.hasPendingSingleTap = false;
+            skipBy(zone === 'left' ? -5 : 5);
+            showSeekFeedback(zone, gestureStateRef.current.accumulatedSkip);
             return;
         }
-
-        const rect = stage.getBoundingClientRect();
-        const ratio = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
-        const zone: 'left' | 'center' | 'right' = ratio < 0.34 ? 'left' : ratio > 0.66 ? 'right' : 'center';
 
         if (zone === 'center') {
             if (singleTapTimerRef.current) {
                 clearTimeout(singleTapTimerRef.current);
                 singleTapTimerRef.current = null;
             }
-            lastTapSideRef.current = null;
-            accumulatedSkipRef.current = 0;
+            gestureStateRef.current.lastTapSide = null;
+            gestureStateRef.current.accumulatedSkip = 0;
+            gestureStateRef.current.hasPendingSingleTap = false;
             togglePlay();
             return;
         }
 
-        const now = Date.now();
-        const isChainedTap =
-            lastTapSideRef.current === zone &&
-            now - lastTapAtRef.current <= (accumulatedSkipRef.current > 0 ? MULTI_TAP_CHAIN_MS : DOUBLE_TAP_WINDOW_MS);
-
-        if (isChainedTap) {
-            if (singleTapTimerRef.current) {
-                clearTimeout(singleTapTimerRef.current);
-                singleTapTimerRef.current = null;
-            }
-            accumulatedSkipRef.current += 5;
-            lastTapAtRef.current = now;
-            skipBy(zone === 'left' ? -5 : 5);
-            showSeekFeedback(zone, accumulatedSkipRef.current);
-            return;
-        }
-
-        // First tap on left/right side: wait briefly to distinguish from double-tap seek
-        lastTapSideRef.current = zone;
-        lastTapAtRef.current = now;
-        accumulatedSkipRef.current = 0;
+        // First tap on left/right side: wait DOUBLE_TAP_WINDOW_MS to distinguish from double-tap seek
+        gestureStateRef.current.lastTapSide = zone;
+        gestureStateRef.current.lastTapAt = now;
+        gestureStateRef.current.accumulatedSkip = 0;
+        gestureStateRef.current.hasPendingSingleTap = true;
         if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
         singleTapTimerRef.current = setTimeout(() => {
             singleTapTimerRef.current = null;
-            if (accumulatedSkipRef.current === 0) {
+            gestureStateRef.current.hasPendingSingleTap = false;
+            if (gestureStateRef.current.accumulatedSkip === 0) {
                 togglePlay();
             }
         }, DOUBLE_TAP_WINDOW_MS);
