@@ -267,7 +267,6 @@ export async function processImportJob(jobId: string): Promise<void> {
                 cleanDesc = sanitizeText(info.description || info.title || '');
                 if (cookieFailedError) {
                     preferNoCookiesForVideo = true;
-                    await noteYtdlpAuthOutcome(false, cookieFailedError.message);
                 } else if (usedCookies) {
                     await noteYtdlpAuthOutcome(true);
                 }
@@ -361,11 +360,9 @@ export async function processImportJob(jobId: string): Promise<void> {
                     },
                     { preferNoCookies: preferNoCookiesForVideo }
                 )
-                    .then(async ({ usedCookies, cookieFailedError }) => {
+                    .then(async ({ usedCookies }) => {
                         finalVideoPath = `/api/v/${path.parse(videoName).name}`;
-                        if (cookieFailedError) {
-                            await noteYtdlpAuthOutcome(false, cookieFailedError.message);
-                        } else if (usedCookies) {
+                        if (usedCookies) {
                             await noteYtdlpAuthOutcome(true);
                         }
                         try {

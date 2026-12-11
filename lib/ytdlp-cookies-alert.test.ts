@@ -54,4 +54,44 @@ describe('ytdlp-cookies-alert', () => {
         await noteYtdlpAuthOutcome(true);
         await expect(fs.access(stateFile)).rejects.toThrow();
     });
+
+    test('concurrent maybeSendYtdlpCookiesAlert calls send at most one e-mail', async () => {
+        process.env.YT_DLP_COOKIES = '/tmp/fake-cookies.txt';
+        const prevHost = process.env.SMTP_HOST;
+        const prevUser = process.env.SMTP_USER;
+        const prevPass = process.env.SMTP_PASS;
+        const prevTo = process.env.SMTP_ALERT_TO;
+        process.env.SMTP_HOST = 'smtp.example.test';
+        process.env.SMTP_USER = 'user@example.test';
+        process.env.SMTP_PASS = 'secret';
+        process.env.SMTP_ALERT_TO = 'admin@example.test';
+
+        tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'yt-alert-race-'));
+        process.chdir(tmpDir);
+
+        let sendCount = 0;
+        const fakeSend = async () => {
+            sendCount++;
+            await new Promise((r) => setTimeout(r, 30));
+            return true;
+        };
+
+        try {
+            await Promise.all([
+                maybeSendYtdlpCookiesAlert('err 1', fakeSend),
+                maybeSendYtdlpCookiesAlert('err 2', fakeSend),
+                maybeSendYtdlpCookiesAlert('err 3', fakeSend),
+            ]);
+            expect(sendCount).toBe(1);
+        } finally {
+            if (prevHost === undefined) delete process.env.SMTP_HOST;
+            else process.env.SMTP_HOST = prevHost;
+            if (prevUser === undefined) delete process.env.SMTP_USER;
+            else process.env.SMTP_USER = prevUser;
+            if (prevPass === undefined) delete process.env.SMTP_PASS;
+            else process.env.SMTP_PASS = prevPass;
+            if (prevTo === undefined) delete process.env.SMTP_ALERT_TO;
+            else process.env.SMTP_ALERT_TO = prevTo;
+        }
+    });
 });

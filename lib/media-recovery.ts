@@ -93,7 +93,7 @@ function isRecoverableOriginalUrl(trimmed: string): boolean {
 async function tryYtdlpToFile(sourceUrl: string, destPath: string): Promise<boolean> {
     try {
         const { runYtdlpWithCookieFallback } = await import('@/lib/ytdlp-exec');
-        const { usedCookies, cookieFailedError } = await runYtdlpWithCookieFallback(sourceUrl, {
+        const { usedCookies } = await runYtdlpWithCookieFallback(sourceUrl, {
             output: destPath,
             format: YT_DLP_FORMAT,
             mergeOutputFormat: 'mp4',
@@ -101,9 +101,7 @@ async function tryYtdlpToFile(sourceUrl: string, destPath: string): Promise<bool
             noWarnings: true,
         });
         if (await fileExists(destPath)) {
-            if (cookieFailedError) {
-                await noteYtdlpAuthOutcome(false, cookieFailedError.message);
-            } else if (usedCookies) {
+            if (usedCookies) {
                 await noteYtdlpAuthOutcome(true);
             }
             return true;
