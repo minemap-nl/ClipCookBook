@@ -187,8 +187,8 @@ export async function register() {
                                 }
                             }
                         }
-                    } catch (err: any) {
-                        if (err.code !== 'ENOENT') {
+                    } catch (err: unknown) {
+                        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
                             console.error(`[Cron] Error reading media directory ${dir}:`, err);
                         }
                     }

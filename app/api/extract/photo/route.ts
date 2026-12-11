@@ -109,17 +109,18 @@ export async function POST(req: Request) {
         let extracted;
         try {
             extracted = await extractRecipeDataFromImages(savedFilePaths, '');
-        } catch (e: any) {
+        } catch (e: unknown) {
+            const msg = e instanceof Error ? e.message : String(e);
             await prisma.importJob.update({
                 where: { id: job.id },
-                data: { status: 'ERROR', error: e?.message || 'AI fout' },
+                data: { status: 'ERROR', error: msg || 'AI fout' },
             });
 
-            if (e?.message && e.message.toLowerCase().includes('geen recept of voedsel')) {
-                return NextResponse.json({ error: e.message }, { status: 400 });
+            if (msg.toLowerCase().includes('geen recept of voedsel')) {
+                return NextResponse.json({ error: msg }, { status: 400 });
             }
 
-            return NextResponse.json({ error: 'Fout bij de AI foto analyse', details: e?.message }, { status: 500 });
+            return NextResponse.json({ error: 'Fout bij de AI foto analyse', details: msg }, { status: 500 });
         }
 
         const finalTitle = sanitizeText(extracted?.title || "Nieuw Recept uit Foto's");
@@ -144,14 +145,14 @@ export async function POST(req: Request) {
                 media: suggestedThumbnails,
                 portions: extracted?.portions || 4,
                 ingredients: {
-                    create: (extracted?.ingredients || []).map((i: any) => ({
+                    create: (extracted?.ingredients || []).map((i) => ({
                         name: sanitizeText(i.name),
                         amount: i.amount,
                         unit: sanitizeText(i.unit || ''),
                     })),
                 },
                 steps: {
-                    create: (extracted?.steps || []).map((s: any, idx: number) => ({
+                    create: (extracted?.steps || []).map((s, idx: number) => ({
                         description: sanitizeText(s),
                         order: idx + 1,
                     })),

@@ -93,18 +93,18 @@ export async function GET(req: Request, props: { params: Promise<{ filename: str
         const nodeStream = fs.createReadStream(filePath, { start, end });
         const webStream = new ReadableStream({
             start(controller) {
-                nodeStream.on('data', (chunk: any) => {
+                nodeStream.on('data', (chunk: Buffer | string) => {
                     try {
                         controller.enqueue(new Uint8Array(Buffer.from(chunk)));
-                    } catch (e) {
+                    } catch {
                         nodeStream.destroy();
                     }
                 });
                 nodeStream.on('end', () => {
-                    try { controller.close(); } catch (e) { }
+                    try { controller.close(); } catch { }
                 });
                 nodeStream.on('error', (err) => {
-                    try { controller.error(err); } catch (e) { }
+                    try { controller.error(err); } catch { }
                 });
             },
             cancel() {
@@ -133,18 +133,18 @@ export async function GET(req: Request, props: { params: Promise<{ filename: str
     const nodeStream = fs.createReadStream(filePath);
     const webStream = new ReadableStream({
         start(controller) {
-            nodeStream.on('data', (chunk: any) => {
+            nodeStream.on('data', (chunk: Buffer | string) => {
                 try {
                     controller.enqueue(new Uint8Array(Buffer.from(chunk)));
-                } catch (e) {
+                } catch {
                     nodeStream.destroy();
                 }
             });
             nodeStream.on('end', () => {
-                try { controller.close(); } catch (e) { }
+                try { controller.close(); } catch { }
             });
             nodeStream.on('error', (err) => {
-                try { controller.error(err); } catch (e) { }
+                try { controller.error(err); } catch { }
             });
         },
         cancel() {

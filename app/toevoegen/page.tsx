@@ -6,6 +6,54 @@ import Link from 'next/link';
 import { useI18n } from '@/lib/i18n';
 import CoverPhotoSelector from '@/components/CoverPhotoSelector';
 import { SafeImg } from '@/components/SafeMedia';
+import type { ImportJobItem } from '@/types/recipe';
+
+interface ManualIngredient {
+    name: string;
+    amount: string | number | null;
+    unit: string;
+}
+
+interface ManualStep {
+    description: string;
+}
+
+function ManualMediaPreview({
+    file,
+    isSelected,
+    onClick,
+}: {
+    file: File;
+    isSelected: boolean;
+    onClick: (url: string) => void;
+}) {
+    const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+    useEffect(() => {
+        const u = URL.createObjectURL(file);
+        const id = requestAnimationFrame(() => setPreviewUrl(u));
+        return () => {
+            cancelAnimationFrame(id);
+            URL.revokeObjectURL(u);
+        };
+    }, [file]);
+
+    if (!previewUrl) return null;
+    return (
+        <SafeImg
+            url={previewUrl}
+            alt={file.name}
+            onClick={() => onClick(previewUrl)}
+            style={{
+                width: '60px',
+                height: '60px',
+                objectFit: 'cover',
+                borderRadius: '4px',
+                cursor: 'pointer',
+                border: isSelected ? '3px solid var(--primary-color)' : '1px solid var(--border-color)',
+            }}
+        />
+    );
+}
 
 export default function Toevoegen() {
     const { t, isNL } = useI18n();
@@ -26,14 +74,14 @@ export default function Toevoegen() {
     const [tags, setTags] = useState<string[]>([]);
     const [tagInput, setTagInput] = useState('');
 
-    const [ingredients, setIngredients] = useState<any[]>([{ name: '', amount: null, unit: '' }]);
-    const [steps, setSteps] = useState<any[]>([{ description: '' }]);
+    const [ingredients, setIngredients] = useState<ManualIngredient[]>([{ name: '', amount: null, unit: '' }]);
+    const [steps, setSteps] = useState<ManualStep[]>([{ description: '' }]);
     const [mediaFiles, setMediaFiles] = useState<File[]>([]);
     const [coverPhoto, setCoverPhoto] = useState<string | null>(null);
     const [tempCoverUrl, setTempCoverUrl] = useState<string | null>(null);
 
     // Queue State
-    const [jobs, setJobs] = useState<any[]>([]);
+    const [jobs, setJobs] = useState<ImportJobItem[]>([]);
     const [retryingId, setRetryingId] = useState<string | null>(null);
 
     const fetchJobsNow = async (signal?: AbortSignal) => {
@@ -56,8 +104,25 @@ export default function Toevoegen() {
 
     useEffect(() => {
         const controller = new AbortController();
-        void fetchJobsNow(controller.signal);
-        const interval = setInterval(() => void fetchJobsNow(controller.signal), 3000);
+        const poll = async () => {
+            try {
+                const res = await fetch('/api/extract/status?limit=25', {
+                    credentials: 'include',
+                    signal: controller.signal,
+                    cache: 'no-store',
+                });
+                if (res.ok) {
+                    const data = (await res.json()) as { jobs?: ImportJobItem[] };
+                    setJobs(data.jobs || []);
+                }
+            } catch (e) {
+                const msg = e instanceof Error ? e.message : String(e);
+                if (/abort/i.test(msg)) return;
+                console.error('Failed to fetch jobs', e);
+            }
+        };
+        void poll();
+        const interval = setInterval(() => void poll(), 3000);
         return () => {
             controller.abort();
             clearInterval(interval);
@@ -113,8 +178,11 @@ export default function Toevoegen() {
         const params = new URLSearchParams(window.location.search);
         const sharedUrl = params.get('url') || params.get('text');
         if (sharedUrl && sharedUrl.startsWith('http')) {
-            setUrl(sharedUrl);
-            setActiveTab('link');
+            const id = requestAnimationFrame(() => {
+                setUrl(sharedUrl);
+                setActiveTab('link');
+            });
+            return () => cancelAnimationFrame(id);
         }
     }, []);
 
@@ -143,8 +211,9 @@ export default function Toevoegen() {
                 setLoading(false);
             }
             // We no longer router.push, the polling useEffect will pick up the new job automatically
-        } catch (e: any) {
-            setErrorLine(e.message); setLoading(false);
+        } catch (e: unknown) {
+            setErrorLine(e instanceof Error ? e.message : 'Error');
+            setLoading(false);
         }
     }
 
@@ -193,8 +262,8 @@ export default function Toevoegen() {
             if (!res.ok) throw new Error(data.error || (isNL ? 'Er ging iets fout bij het verwerken.' : 'Something went wrong during processing.'));
 
             router.push(`/recept/${data.recipeId}`);
-        } catch (err: any) {
-            setErrorLine(err.message);
+        } catch (err: unknown) {
+            setErrorLine(err instanceof Error ? err.message : 'Error');
             setLoading(false);
         }
     }
@@ -215,10 +284,8 @@ export default function Toevoegen() {
     };
 
     const addIngredient = () => setIngredients([...ingredients, { name: '', amount: null, unit: '' }]);
-    const updateIngredient = (idx: number, field: string, val: string) => {
-        const newArr = [...ingredients];
-        newArr[idx][field] = val;
-        setIngredients(newArr);
+    const updateIngredient = (idx: number, field: keyof ManualIngredient, val: string) => {
+        setIngredients((prev) => prev.map((item, i) => (i === idx ? { ...item, [field]: val } : item)));
     };
     const removeIngredient = (idx: number) => setIngredients(ingredients.filter((_, i) => i !== idx));
 
@@ -270,31 +337,12 @@ export default function Toevoegen() {
             if (!res.ok) throw new Error(data.error || (isNL ? 'Fout bij opslaan' : 'Error saving'));
             router.push(`/recept/${data.recipeId}`);
 
-        } catch (err: any) {
-            setErrorLine(err.message);
+        } catch (err: unknown) {
+            setErrorLine(err instanceof Error ? err.message : 'Error');
             setLoading(false);
         }
     }
     const inputStyle = { padding: '10px', fontSize: '1rem', borderRadius: '8px', border: '1px solid var(--border-color)', width: '100%', marginBottom: '15px' };
-    
-    // Internal component for handling object URLs safely
-    const ManualMediaPreview = ({ file, isSelected, onClick }: { file: File, isSelected: boolean, onClick: (url: string) => void }) => {
-        const [url, setUrl] = useState<string | null>(null);
-        useEffect(() => {
-            const u = URL.createObjectURL(file);
-            setUrl(u);
-            return () => URL.revokeObjectURL(u);
-        }, [file]);
-
-        if (!url) return null;
-        return (
-            <img 
-                src={url} 
-                onClick={() => onClick(url)}
-                style={{ width: '60px', height: '60px', objectFit: 'cover', borderRadius: '4px', cursor: 'pointer', border: isSelected ? '3px solid var(--primary-color)' : '1px solid var(--border-color)' }}
-            />
-        );
-    };
 
     return (
         <div style={{ maxWidth: '800px', margin: '40px auto' }}>

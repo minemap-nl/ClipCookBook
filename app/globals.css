@@ -1,18 +1,19 @@
-@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap');
-
 :root {
     /* ClipCookBook Levendig Kleurenpalet */
     --bg-primary: #F8F9FA;
     --bg-secondary: #FFF4E6;
     --bg-card: #FFFFFF;
+    --bg-checked: #F9FBF9;
+    --bg-input: #FFFFFF;
+    --bg-tag: #F0E8DD;
 
     --primary-color: #FF5A5F;
     --primary-hover: #E0484C;
-    --secondary-color: #FFB400;
+    --secondary-color: #D99200;
 
     --text-primary: #222222;
     --text-secondary: #555555;
-    --text-light: #888888;
+    --text-light: #777777;
 
     --border-color: #EAEAEA;
     --border-radius: 20px;
@@ -22,10 +23,33 @@
     --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.08);
     --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.12);
 
-    --font-heading: 'Poppins', sans-serif;
-    --font-body: 'Poppins', sans-serif;
+    --font-heading: var(--font-poppins), 'Poppins', system-ui, -apple-system, sans-serif;
+    --font-body: var(--font-poppins), 'Poppins', system-ui, -apple-system, sans-serif;
 
     --transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-theme="dark"] {
+    --bg-primary: #141417;
+    --bg-secondary: #26211D;
+    --bg-card: #1D1E22;
+    --bg-checked: #1F2922;
+    --bg-input: #25262C;
+    --bg-tag: #332A22;
+
+    --primary-color: #FF6B70;
+    --primary-hover: #FF5258;
+    --secondary-color: #F5B841;
+
+    --text-primary: #F2F2F5;
+    --text-secondary: #B8BAC2;
+    --text-light: #8A8D96;
+
+    --border-color: #2E3038;
+
+    --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+    --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.55);
 }
 
 * {
@@ -43,6 +67,7 @@ body {
     min-height: 100vh;
     display: flex;
     flex-direction: column;
+    transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 h1,
@@ -72,6 +97,15 @@ a:hover {
     color: var(--primary-hover);
 }
 
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+}
+
 /* === Knoppen === */
 .btn {
     display: inline-flex;
@@ -99,6 +133,12 @@ a:hover {
     box-shadow: 0 6px 15px rgba(255, 90, 95, 0.3);
 }
 
+.btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    transform: none;
+}
+
 .btn-secondary {
     background-color: var(--bg-secondary);
     color: var(--text-primary);
@@ -106,7 +146,7 @@ a:hover {
 }
 
 .btn-secondary:hover {
-    background-color: #F0E0C8;
+    background-color: var(--bg-tag);
     transform: translateY(-2px);
     box-shadow: var(--shadow-sm);
 }
@@ -197,7 +237,7 @@ select {
     padding: 14px;
     border: 1px solid var(--border-color);
     border-radius: var(--border-radius-sm);
-    background-color: white;
+    background-color: var(--bg-input);
     color: var(--text-primary);
     width: 100%;
     transition: var(--transition);
@@ -208,7 +248,7 @@ textarea:focus,
 select:focus {
     outline: none;
     border-color: var(--primary-color);
-    box-shadow: 0 0 0 3px rgba(255, 90, 95, 0.1);
+    box-shadow: 0 0 0 3px rgba(255, 90, 95, 0.12);
 }
 
 label {
@@ -271,6 +311,44 @@ label {
     box-shadow: var(--shadow-md);
 }
 
+/* === Toast === */
+.toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--text-primary);
+    color: var(--bg-card);
+    padding: 10px 20px;
+    border-radius: 999px;
+    font-size: 0.92rem;
+    font-weight: 500;
+    box-shadow: var(--shadow-lg);
+    z-index: 11000;
+    animation: fadeIn 0.2s ease-out;
+}
+
+/* === Skeleton === */
+.skeleton {
+    background: linear-gradient(90deg, var(--border-color) 25%, var(--bg-secondary) 50%, var(--border-color) 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s ease-in-out infinite;
+    border-radius: 8px;
+}
+
+@keyframes shimmer {
+    0% {
+        background-position: 200% 0;
+    }
+    100% {
+        background-position: -200% 0;
+    }
+}
+
+.hide-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+
 /* === Utilities === */
 .spinner {
     width: 24px;
@@ -284,6 +362,15 @@ label {
 @keyframes spin {
     to {
         transform: rotate(360deg);
+    }
+}
+
+@keyframes pulse {
+    0%, 100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.45;
     }
 }
 
@@ -304,7 +391,8 @@ label {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .animate-in {
+    .animate-in,
+    .skeleton {
         animation: none;
         opacity: 1;
         transform: none;

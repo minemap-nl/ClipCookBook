@@ -93,6 +93,8 @@ export default function CoverPhotoSelector({ imageUrl, onCrop }: CoverPhotoSelec
         return { x: newX, y: newY };
     }, []);
 
+    const momentumLoopRef = useRef<() => void>(() => {});
+
     const momentumLoop = useCallback(() => {
         velocityX.current *= 0.95;
         velocityY.current *= 0.95;
@@ -106,13 +108,17 @@ export default function CoverPhotoSelector({ imageUrl, onCrop }: CoverPhotoSelec
         const { x: px, y: py } = panRef.current;
         const nextX = px + velocityX.current;
         const nextY = py + velocityY.current;
-        const clamped = clampPan(nextX, nextY, zoom);
+        const clamped = clampPan(nextX, nextY, zoomRef.current);
         panRef.current = { x: clamped.x, y: clamped.y };
         setPanX(clamped.x);
         setPanY(clamped.y);
 
-        momentumID.current = requestAnimationFrame(momentumLoop);
-    }, [zoom, clampPan]);
+        momentumID.current = requestAnimationFrame(() => momentumLoopRef.current());
+    }, [clampPan]);
+
+    useEffect(() => {
+        momentumLoopRef.current = momentumLoop;
+    }, [momentumLoop]);
 
     const captureCrop = useCallback(() => {
         if (!imageRef.current || !containerRef.current) return;
@@ -121,18 +127,12 @@ export default function CoverPhotoSelector({ imageUrl, onCrop }: CoverPhotoSelec
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
 
-        // Output dimensions (4:3)
-        // We'll use a fixed high resolution for the crop, or base it on image size
         const outputWidth = 800;
         const outputHeight = 600;
         canvas.width = outputWidth;
         canvas.height = outputHeight;
 
         const containerW = containerRef.current.offsetWidth;
-        const containerH = containerRef.current.offsetHeight;
-        const imgW = imageRef.current.naturalWidth;
-        const imgH = imageRef.current.naturalHeight;
-
         const z = zoomRef.current;
         const currentPanX = panRef.current.x;
         const currentPanY = panRef.current.y;
@@ -146,22 +146,6 @@ export default function CoverPhotoSelector({ imageUrl, onCrop }: CoverPhotoSelec
         ctx.drawImage(imageRef.current, srcX, srcY, srcW, srcH, 0, 0, outputWidth, outputHeight);
         onCrop(canvas.toDataURL('image/jpeg', 0.88));
     }, [onCrop]);
-
-    useEffect(() => {
-        const minZ = getMinZoom();
-        setZoom(minZ);
-        setPanX(0);
-        setPanY(0);
-    }, [imageUrl, getMinZoom]);
-
-    // Apply clamping whenever zoom or pan changes
-    useEffect(() => {
-        const clamped = clampPan(panX, panY, zoom);
-        if (clamped.x !== panX || clamped.y !== panY) {
-            setPanX(clamped.x);
-            setPanY(clamped.y);
-        }
-    }, [zoom, panX, panY, clampPan]);
 
     // Handle Mouse Events
     const handleMouseDown = (e: React.MouseEvent) => {

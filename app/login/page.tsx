@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useI18n } from '@/lib/i18n';
 import { safeRedirectPath } from '@/lib/safe-url-client';
 
@@ -31,7 +31,7 @@ export default function Login() {
                 const data = await res.json();
                 setError(data.error || t('loginFailed'));
             }
-        } catch (err) {
+        } catch {
             setError(t('connectionError'));
         } finally {
             setLoading(false);

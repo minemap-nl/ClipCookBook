@@ -8,6 +8,7 @@ import {
     extractRecipeDataAI,
     extractRecipeDataFromVideo,
     isTransientGeminiError,
+    type ExtractedData,
 } from '@/lib/extractor';
 import { isAiProcessingEnabled } from '@/lib/process-method';
 import { canonicalSourceUrl, normalizeSourceUrl } from '@/lib/normalize-source-url';
@@ -185,7 +186,7 @@ export async function processImportJob(jobId: string): Promise<void> {
             workingUrl.includes('youtu.be') ||
             workingUrl.includes('tiktok.com');
 
-        let extracted: any;
+        let extracted: ExtractedData | null = null;
         let finalTitle = 'Nieuw Recept';
         let finalDescription: string | null = null;
         let finalTags: string[] = [];
@@ -196,7 +197,7 @@ export async function processImportJob(jobId: string): Promise<void> {
         let aiFallbackSuggestedThumbUrls: string[] = [];
         let aiSuggestedThumbUrls: string[] | null = null;
 
-        let info: any = null;
+        let info: { title?: string; description?: string; thumbnail?: string; portions?: number } | null = null;
         if (!isVideoPlatform) {
             await prisma.importJob.update({ where: { id: jobId }, data: { message: 'Website analyseren...' } });
 
@@ -248,10 +249,11 @@ export async function processImportJob(jobId: string): Promise<void> {
             let usedTextOnlyFallback = false;
 
             try {
-                info = await ytDlp(
+                const rawInfo = (await ytDlp(
                     workingUrl,
                     withYtdlpCookies({ dumpSingleJson: true, noWarnings: true, noPlaylist: true })
-                );
+                )) as { title?: string; description?: string; thumbnail?: string; portions?: number };
+                info = rawInfo;
                 cleanDesc = sanitizeText(info.description || info.title || '');
                 await noteYtdlpAuthOutcome(true);
             } catch (ytErr) {
@@ -365,7 +367,7 @@ export async function processImportJob(jobId: string): Promise<void> {
                     });
 
                 const thumbPromise = (async () => {
-                    if (info.thumbnail && getSafeFetchUrl(info.thumbnail)) {
+                    if (info?.thumbnail && getSafeFetchUrl(info.thumbnail)) {
                         const ok = await downloadThumbnail(info.thumbnail, thumbPath);
                         if (ok) {
                             finalThumbnail = `/api/thumbnail/${thumbName}`;
@@ -470,8 +472,9 @@ export async function processImportJob(jobId: string): Promise<void> {
 
                 await Promise.all([videoPromise, thumbPromise, aiPromise]);
 
-                finalTitle = extracted?.title || info.title || 'Nieuw Recept';
-                finalDescription = extracted?.description || null;
+                const resolvedExtracted = extracted as ExtractedData | null;
+                finalTitle = resolvedExtracted?.title || info?.title || 'Nieuw Recept';
+                finalDescription = resolvedExtracted?.description || null;
 
                 // --- AI thumbnail picking (true pixel 4:3 crop, never squashed) ---
                 const hasPlatformThumb = Boolean(finalThumbnail && fs.existsSync(thumbPath));
@@ -563,7 +566,7 @@ export async function processImportJob(jobId: string): Promise<void> {
                     }
                 }
 
-                const userTags = (extracted?.tags || []).filter((t: string) => !t.startsWith('_thumb'));
+                const userTags = (resolvedExtracted?.tags || []).filter((t: string) => !t.startsWith('_thumb'));
                 finalTags.push(...userTags);
             }
         }
@@ -590,14 +593,14 @@ export async function processImportJob(jobId: string): Promise<void> {
                 originalThumbnail: originalImportedThumbnail || finalThumbnail,
                 portions: extracted?.portions || info?.portions || 4,
                 ingredients: {
-                    create: (extracted?.ingredients || []).map((i: any) => ({
+                    create: (extracted?.ingredients || []).map((i) => ({
                         name: sanitizeText(i.name),
                         amount: i.amount,
                         unit: sanitizeText(i.unit || ''),
                     })),
                 },
                 steps: {
-                    create: (extracted?.steps || []).map((s: any, idx: number) => ({
+                    create: (extracted?.steps || []).map((s, idx: number) => ({
                         description: sanitizeText(s),
                         order: idx + 1,
                     })),

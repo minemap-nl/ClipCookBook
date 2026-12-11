@@ -28,6 +28,14 @@ const ALLOWED_VIDEO_MIMES: Record<string, string> = {
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 150 * 1024 * 1024;
 
+interface IncomingIngredient {
+    name?: string;
+    amount?: string | number | null;
+    unit?: string | null;
+}
+
+type IncomingStep = string | { description?: string };
+
 // Haal alle recepten op
 export async function GET(req: Request) {
     const trust = await isTrustedAdminRequest(req);
@@ -88,8 +96,8 @@ export async function POST(req: Request) {
         let tags: string | null = null;
         let portions = 4;
         let originalUrl: string | null = null;
-        let ingredientsData: any[] = [];
-        let stepsData: any[] = [];
+        let ingredientsData: IncomingIngredient[] = [];
+        let stepsData: IncomingStep[] = [];
         let videoPath: string | null = null;
         let thumbnailPath: string | null = null;
         let mediaGallery: string | null = null;
@@ -196,14 +204,17 @@ export async function POST(req: Request) {
                 originalThumbnail: thumbnailPath,
                 media: mediaGallery,
                 ingredients: {
-                    create: ingredientsData.map((i: any) => ({
+                    create: ingredientsData.map((i) => ({
                         name: sanitizeText(i.name),
-                        amount: i.amount !== null && i.amount !== '' && !Number.isNaN(parseFloat(i.amount)) ? parseFloat(i.amount) : null,
+                        amount:
+                            i.amount !== null && i.amount !== undefined && i.amount !== '' && !Number.isNaN(parseFloat(String(i.amount)))
+                                ? parseFloat(String(i.amount))
+                                : null,
                         unit: sanitizeText(i.unit || ''),
                     })),
                 },
                 steps: {
-                    create: stepsData.map((s: any, idx: number) => ({
+                    create: stepsData.map((s, idx: number) => ({
                         description: sanitizeText(typeof s === 'string' ? s : s.description),
                         order: idx + 1,
                     })),

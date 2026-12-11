@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Poppins } from 'next/font/google';
 import './globals.css';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -6,6 +7,13 @@ import { LanguageProvider } from '@/lib/i18n';
 import { getTranslation } from '@/lib/translations';
 
 export const dynamic = 'force-dynamic';
+
+const poppins = Poppins({
+    subsets: ['latin'],
+    weight: ['300', '400', '500', '600', '700'],
+    display: 'swap',
+    variable: '--font-poppins',
+});
 
 const lang = (process.env.LANGUAGE || 'en').toLowerCase();
 
@@ -15,17 +23,17 @@ export const metadata: Metadata = {
     appleWebApp: {
         capable: true,
         statusBarStyle: 'default',
-        title: process.env.APP_NAME || 'ClipCookBook'
-    }
+        title: process.env.APP_NAME || 'ClipCookBook',
+    },
 };
 
 export default function RootLayout({
     children,
 }: {
-    children: React.ReactNode
+    children: React.ReactNode;
 }) {
     return (
-        <html lang={lang}>
+        <html lang={lang} className={poppins.variable} suppressHydrationWarning>
             <body>
                 <LanguageProvider lang={lang}>
                     <header className="header">
@@ -40,16 +48,14 @@ export default function RootLayout({
                             />
                             <span style={{ marginLeft: '10px' }}>{process.env.APP_NAME || 'ClipCookBook'}</span>
                         </Link>
-                        <nav className="flex items-center gap-4">
+                        <nav className="flex items-center gap-3">
                             <Link href="/toevoegen" className="btn btn-secondary header-add-btn">
                                 {getTranslation('add', lang)}
                             </Link>
                         </nav>
                     </header>
 
-                    <main className="container animate-in">
-                        {children}
-                    </main>
+                    <main className="container animate-in">{children}</main>
 
                     <footer className="site-footer">
                         <div className="site-footer-inner">
@@ -63,7 +69,15 @@ export default function RootLayout({
                                 >
                                     Minemap-NL
                                 </a>
-                                <span className="site-footer-sep" aria-hidden>   </span>
+                                <span className="site-footer-sep" aria-hidden>
+                                    {' · '}
+                                </span>
+                                <Link href="/cookies" className="site-footer-link">
+                                    Cookies
+                                </Link>
+                                <span className="site-footer-sep" aria-hidden>
+                                    {' · '}
+                                </span>
                                 <span className="site-footer-copy">©2026</span>
                             </span>
                         </div>

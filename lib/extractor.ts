@@ -385,10 +385,17 @@ export function isTransientGeminiError(err: unknown): boolean {
     );
 }
 
+type GeminiContentInput = string | Array<string | { fileData: { fileUri?: string; mimeType?: string } }>;
+type GeminiGenerateConfig = {
+    responseMimeType: string;
+    responseSchema: Schema;
+    temperature: number;
+};
+
 async function generateContentWithRetry(
     ai: GoogleGenAI,
-    contents: any,
-    config: any,
+    contents: GeminiContentInput,
+    config: GeminiGenerateConfig,
     context: string
 ) {
     const models = [getGeminiModel(), ...getGeminiFallbackModels()];
@@ -482,9 +489,10 @@ export async function extractRecipeDataAI(text: string): Promise<ExtractedData> 
         }
 
         return { isRecipe: parsed.isRecipe, title, description, tags, ingredients, steps, portions };
-    } catch (e: any) {
+    } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : String(e);
         const filterWord = isNL ? "gefilterd" : "filtered";
-        if (e.message && e.message.toLowerCase().includes(filterWord)) {
+        if (msg.toLowerCase().includes(filterWord)) {
             throw e;
         }
         throw formatAiError('text parse', e);
@@ -497,7 +505,7 @@ export async function extractRecipeDataFromVideo(videoPath: string, fallbackText
     }
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-    let uploadedFile: any = null;
+    let uploadedFile: { name?: string; uri?: string; mimeType?: string; state?: string } | null = null;
     const desc = getSchemaDescriptions();
     const responseSchema = buildResponseSchema(desc.isRecipeVideo, desc.portionsVideo);
     const model = getGeminiModel();
@@ -514,6 +522,7 @@ export async function extractRecipeDataFromVideo(videoPath: string, fallbackText
         let fileState = uploadedFile.state;
         while (fileState === 'PROCESSING') {
             await new Promise(r => setTimeout(r, 2000));
+            if (!uploadedFile?.name) break;
             uploadedFile = await ai.files.get({ name: uploadedFile.name });
             fileState = uploadedFile.state;
         }
@@ -561,12 +570,13 @@ export async function extractRecipeDataFromVideo(videoPath: string, fallbackText
             steps: parsed.steps || [],
             portions: parsed.portions || null
         };
-    } catch (e: any) {
+    } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : String(e);
         const recipeWord = isNL ? "geen recept" : "no recipe";
-        if (e.message && e.message.toLowerCase().includes(recipeWord)) {
+        if (msg.toLowerCase().includes(recipeWord)) {
             throw e;
         }
-        if (e.message === ERR.videoFailed || e.message === ERR.missingGeminiEnv) {
+        if (msg === ERR.videoFailed || msg === ERR.missingGeminiEnv) {
             throw e;
         }
         throw formatAiError('video', e);
@@ -588,7 +598,7 @@ export async function extractRecipeDataFromImages(imagePaths: string[], fallback
     }
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-    const uploadedFiles: any[] = [];
+    const uploadedFiles: Array<{ name?: string; uri?: string; mimeType?: string; state?: string }> = [];
     const desc = getSchemaDescriptions();
     const responseSchema = buildResponseSchema(desc.isRecipeImage, desc.portionsImage);
     const model = getGeminiModel();
@@ -612,7 +622,9 @@ export async function extractRecipeDataFromImages(imagePaths: string[], fallback
             let fileState = uploadedFiles[i].state;
             while (fileState === 'PROCESSING') {
                 await new Promise(r => setTimeout(r, 2000));
-                uploadedFiles[i] = await ai.files.get({ name: uploadedFiles[i].name });
+                const name = uploadedFiles[i].name;
+                if (!name) break;
+                uploadedFiles[i] = await ai.files.get({ name });
                 fileState = uploadedFiles[i].state;
             }
             if (fileState === 'FAILED') {
@@ -621,7 +633,7 @@ export async function extractRecipeDataFromImages(imagePaths: string[], fallback
         }
 
         const prompt = getImagePrompt(fallbackText);
-        const contents: any[] = [prompt];
+        const contents: Array<string | { fileData: { fileUri?: string; mimeType?: string } }> = [prompt];
 
         for (const file of uploadedFiles) {
             if (file.state === 'ACTIVE') {
@@ -665,12 +677,13 @@ export async function extractRecipeDataFromImages(imagePaths: string[], fallback
             steps: parsed.steps || [],
             portions: parsed.portions || null
         };
-    } catch (e: any) {
+    } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : String(e);
         const recipeWord = isNL ? "geen recept of voedsel" : "could not recognize a recipe";
-        if (e.message && e.message.toLowerCase().includes(recipeWord)) {
+        if (msg.toLowerCase().includes(recipeWord)) {
             throw e;
         }
-        if (e.message === ERR.missingGeminiEnv) {
+        if (msg === ERR.missingGeminiEnv) {
             throw e;
         }
         throw formatAiError('images', e);

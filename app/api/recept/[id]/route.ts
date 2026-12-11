@@ -174,7 +174,7 @@ export async function PUT(req: Request, props: { params: Promise<{ id: string }>
             if (!currentRecipe) return null;
 
             const safePortions = Math.max(1, Math.min(100, parseInt(String(portions ?? currentRecipe.portions), 10) || 4));
-            const updateData: any = {
+            const updateData: Record<string, unknown> = {
                 title: typeof title === 'string' ? sanitizeText(title) : currentRecipe.title,
                 description: typeof description === 'string' ? sanitizeText(description) : description === null ? null : currentRecipe.description,
                 tags: typeof tags === 'string' ? sanitizeText(tags) : tags === null ? null : currentRecipe.tags,
@@ -206,10 +206,13 @@ export async function PUT(req: Request, props: { params: Promise<{ id: string }>
                 await tx.ingredient.deleteMany({ where: { recipeId: params.id } });
                 if (ingredients.length > 0) {
                     await tx.ingredient.createMany({
-                        data: ingredients.map((i: any) => ({
+                        data: (ingredients as Array<{ name?: string; amount?: string | number | null; unit?: string | null }>).map((i) => ({
                             recipeId: params.id,
                             name: sanitizeText(i.name || ''),
-                            amount: i.amount !== null && i.amount !== '' && !Number.isNaN(parseFloat(i.amount)) ? parseFloat(i.amount) : null,
+                            amount:
+                                i.amount !== null && i.amount !== undefined && i.amount !== '' && !Number.isNaN(parseFloat(String(i.amount)))
+                                    ? parseFloat(String(i.amount))
+                                    : null,
                             unit: sanitizeText(i.unit || ''),
                         })),
                     });
@@ -220,7 +223,7 @@ export async function PUT(req: Request, props: { params: Promise<{ id: string }>
                 await tx.step.deleteMany({ where: { recipeId: params.id } });
                 if (steps.length > 0) {
                     await tx.step.createMany({
-                        data: steps.map((s: any, idx: number) => ({
+                        data: (steps as Array<string | { description?: string }>).map((s, idx: number) => ({
                             recipeId: params.id,
                             description: sanitizeText(typeof s === 'string' ? s : s.description || ''),
                             order: idx + 1,

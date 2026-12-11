@@ -146,7 +146,7 @@ De opties moeten visueel verschillend zijn.`;
         required: ['topCandidates'],
     };
 
-    const contents: any[] = [prompt];
+    const contents: Array<string | { fileData: { fileUri: string; mimeType: string } }> = [prompt];
     for (const u of uploaded) {
         contents.push({
             fileData: {
@@ -157,7 +157,7 @@ De opties moeten visueel verschillend zijn.`;
     }
 
     try {
-        let response: any;
+        let response: { text?: string } | undefined;
         const maxAttempts = 3;
         for (let attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
@@ -183,12 +183,13 @@ De opties moeten visueel verschillend zijn.`;
         }
 
         const jsonStr = response?.text;
-        const parsed = JSON.parse(jsonStr || '{}');
-        const top: any[] = Array.isArray(parsed.topCandidates) ? parsed.topCandidates : [];
+        const parsed = JSON.parse(jsonStr || '{}') as { topCandidates?: unknown[] };
+        const top = Array.isArray(parsed.topCandidates) ? parsed.topCandidates : [];
 
         const normalized: ThumbnailAiTopCandidate[] = [];
-        for (const item of top.slice(0, 3)) {
-            if (typeof item !== 'object' || item === null) continue;
+        for (const rawItem of top.slice(0, 3)) {
+            if (typeof rawItem !== 'object' || rawItem === null) continue;
+            const item = rawItem as { index?: unknown; score?: unknown; crop?: ThumbnailCropBox };
             const index = Number(item.index);
             const score = Number(item.score);
             const crop = item.crop as ThumbnailCropBox;

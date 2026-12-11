@@ -1,6 +1,19 @@
-import { MetadataRoute } from 'next';
+import type { MetadataRoute } from 'next';
 
-export default function manifest(): MetadataRoute.Manifest {
+type ManifestWithShareTarget = MetadataRoute.Manifest & {
+    share_target?: {
+        action: string;
+        method: 'GET' | 'POST';
+        enctype: string;
+        params: {
+            title?: string;
+            text?: string;
+            url?: string;
+        };
+    };
+};
+
+export default function manifest(): ManifestWithShareTarget {
     const appName = process.env.APP_NAME || 'ClipCookBook';
 
     return {
@@ -16,16 +29,15 @@ export default function manifest(): MetadataRoute.Manifest {
                 src: '/icon-192x192.png',
                 sizes: '192x192',
                 type: 'image/png',
-                purpose: 'maskable'
+                purpose: 'maskable',
             },
             {
                 src: '/icon-512x512.png',
                 sizes: '512x512',
                 type: 'image/png',
-                purpose: 'maskable'
-            }
+                purpose: 'maskable',
+            },
         ],
-        // @ts-ignore - share_target wordt officieel nog niet perfect ondersteund door Next.js TypeScript, maar werkt in de browser wel!
         share_target: {
             action: '/toevoegen',
             method: 'GET',
@@ -33,8 +45,8 @@ export default function manifest(): MetadataRoute.Manifest {
             params: {
                 title: 'title',
                 text: 'text',
-                url: 'url'
-            }
-        }
+                url: 'url',
+            },
+        },
     };
 }

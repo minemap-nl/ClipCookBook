@@ -37,8 +37,27 @@ export default function CookiesPage() {
     };
 
     useEffect(() => {
-        void loadStatus();
-    }, []);
+        let cancelled = false;
+        fetch('/api/admin/ytdlp-cookies', { credentials: 'include' })
+            .then(async (res) => {
+                if (cancelled) return;
+                if (!res.ok) {
+                    setError(isNL ? 'Niet geautoriseerd of status ophalen mislukt.' : 'Unauthorized or failed to load status.');
+                    return;
+                }
+                const data = (await res.json()) as CookieStatus;
+                if (!cancelled) {
+                    setStatus(data);
+                    setError('');
+                }
+            })
+            .catch(() => {
+                if (!cancelled) setError(isNL ? 'Status ophalen mislukt.' : 'Failed to load status.');
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [isNL]);
 
     const uploadText = async (cookies: string) => {
         setBusy(true);
