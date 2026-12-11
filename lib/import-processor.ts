@@ -684,6 +684,7 @@ export async function promoteLegacyFailedImportsOnStartup(): Promise<number> {
             OR: [
                 { errorCode: null },
                 { error: { contains: 'crossSpawn._parse' } },
+                { error: { contains: 'Received type number' } },
             ],
             createdAt: { gte: thirtyDaysAgo },
             url: { startsWith: 'http' },
@@ -703,11 +704,12 @@ export async function promoteLegacyFailedImportsOnStartup(): Promise<number> {
 
     for (const job of legacyErrors) {
         const errText = job.error || '';
-        const wasCrossSpawnBug = errText.includes('crossSpawn._parse');
+        const wasRunnerBug =
+            errText.includes('crossSpawn._parse') || errText.includes('Received type number');
         const { code, retryable } = classifyImportError(new Error(errText), job.url);
         const isShareLink = isInstagramShareUrl(job.url);
 
-        if (!retryable && !isShareLink && !wasCrossSpawnBug) {
+        if (!retryable && !isShareLink && !wasRunnerBug) {
             await prisma.importJob.update({
                 where: { id: job.id },
                 data: { errorCode: code },
@@ -715,9 +717,9 @@ export async function promoteLegacyFailedImportsOnStartup(): Promise<number> {
             continue;
         }
 
-        // Retry immediately (staggered) for transient errors, /share/ links, cross-spawn regression, or fresh cookies
+        // Retry immediately (staggered) for transient errors, /share/ links, runner regressions, or fresh cookies
         const shouldRunSoon =
-            wasCrossSpawnBug ||
+            wasRunnerBug ||
             code === 'TRANSIENT_AI' ||
             code === 'TRANSIENT_NETWORK' ||
             isShareLink ||

@@ -1,10 +1,9 @@
 import { execFile } from 'child_process';
-import { createRequire } from 'module';
+import fs from 'fs';
 import path from 'path';
 import { promisify } from 'util';
 
 const execFileAsync = promisify(execFile);
-const requireFromHere = createRequire(import.meta.url);
 
 export type YtdlpUpdateResult = {
     ok: boolean;
@@ -19,16 +18,21 @@ function isAutoUpdateEnabled(): boolean {
 }
 
 function getYtdlpExecPackageRoot(): string {
-    // Static string — avoids webpack "Critical dependency" from require(variable).
-    return path.dirname(requireFromHere.resolve('yt-dlp-exec/package.json'));
+    // Resolve from process.cwd() rather than require.resolve(), which Turbopack
+    // compiles to a numeric module ID at build time (breaking path.dirname).
+    return path.join(/*turbopackIgnore: true*/ process.cwd(), 'node_modules', 'yt-dlp-exec');
 }
 
-/** Path to the yt-dlp binary (optional YT_DLP_PATH override, otherwise bundled by yt-dlp-exec). */
+/** Path to the yt-dlp binary (optional YT_DLP_PATH override, otherwise bundled by yt-dlp-exec or PATH). */
 export function getYtdlpBinaryPath(): string {
     const custom = process.env.YT_DLP_PATH?.trim();
     if (custom) return custom;
     const file = process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp';
-    return path.join(getYtdlpExecPackageRoot(), 'bin', file);
+    const bundled = path.join(getYtdlpExecPackageRoot(), 'bin', file);
+    if (fs.existsSync(bundled)) {
+        return bundled;
+    }
+    return file;
 }
 
 /** Path to yt-dlp-exec postinstall script (re-downloads latest release). */

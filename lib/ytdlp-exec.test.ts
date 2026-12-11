@@ -32,8 +32,10 @@ describe('ytdlp-exec (native execFile wrapper)', () => {
         ]);
     });
 
-    test('executes bundled yt-dlp binary cleanly via execFile (never triggers cross-spawn._parse)', async () => {
+    test('executes bundled yt-dlp binary cleanly via execFile (never triggers cross-spawn._parse or numeric require.resolve)', async () => {
         const bin = getYtdlpBinaryPath();
+        expect(typeof bin).toBe('string');
+        expect(bin.length).toBeGreaterThan(0);
         if (!fs.existsSync(bin)) {
             // Skip binary execution only if binary isn't installed in this environment
             return;
