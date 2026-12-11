@@ -626,6 +626,7 @@ export async function processImportJob(jobId: string): Promise<void> {
                           : null,
                 originalUrl: canonicalSourceUrl(workingUrl) || sanitizeText(workingUrl),
                 videoPath: finalVideoPath,
+                media: !finalVideoPath ? (originalImportedThumbnail || finalThumbnail || null) : null,
                 thumbnailPath: finalThumbnail,
                 originalThumbnail: originalImportedThumbnail || finalThumbnail,
                 portions: extracted?.portions || info?.portions || 4,

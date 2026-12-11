@@ -19,8 +19,15 @@ export function formatScaledAmount(
     return useCommaDecimal ? formatted.replace('.', ',') : formatted;
 }
 
-/** Builds deduplicated recipe media list with the primary video pinned first when present. */
-export function buildRecipeMediaList(recipe: Pick<RecipeItem, 'media' | 'videoPath'> | null | undefined): string[] {
+/**
+ * Builds deduplicated recipe media list with the primary video pinned first when present.
+ * When a recipe has no video or gallery media (e.g. Instagram photo post or website import),
+ * falls back to `originalThumbnail` (or `thumbnailPath`) so the recipe detail/share page always
+ * displays available photo media.
+ */
+export function buildRecipeMediaList(
+    recipe: Pick<RecipeItem, 'media' | 'videoPath' | 'originalThumbnail' | 'thumbnailPath'> | null | undefined
+): string[] {
     if (!recipe) return [];
     const media = recipe.media
         ? recipe.media
@@ -30,6 +37,12 @@ export function buildRecipeMediaList(recipe: Pick<RecipeItem, 'media' | 'videoPa
         : [];
     if (recipe.videoPath && !media.includes(recipe.videoPath)) {
         media.unshift(recipe.videoPath);
+    }
+    if (media.length === 0) {
+        const fallbackPhoto = recipe.originalThumbnail || recipe.thumbnailPath;
+        if (fallbackPhoto) {
+            media.push(fallbackPhoto);
+        }
     }
     return Array.from(new Set(media));
 }

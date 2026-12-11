@@ -62,12 +62,33 @@ describe('recipe-helpers smoke tests', () => {
         expect(formatScaledAmount(null, 4, 6)).toBe('');
     });
 
-    test('buildRecipeMediaList deduplicates and pins primary video first when missing', () => {
-        expect(buildRecipeMediaList({ media: '/api/thumbnail/a.jpg', videoPath: '/api/v/v1' })).toEqual([
-            '/api/v/v1',
-            '/api/thumbnail/a.jpg',
-        ]);
+    test('buildRecipeMediaList deduplicates, pins primary video, and falls back to cover photo when no video/media exists', () => {
+        expect(
+            buildRecipeMediaList({
+                media: '/api/thumbnail/a.jpg',
+                videoPath: '/api/v/v1',
+                thumbnailPath: '/api/thumbnail/cover.jpg',
+                originalThumbnail: '/api/thumbnail/orig.jpg',
+            })
+        ).toEqual(['/api/v/v1', '/api/thumbnail/a.jpg']);
         expect(buildRecipeMediaList(sampleRecipes[0])).toEqual(['/api/thumbnail/m1.jpg', '/api/v/vid1']);
+        // Photo-only / website recipe without video or media falls back to originalThumbnail -> thumbnailPath
+        expect(
+            buildRecipeMediaList({
+                media: null,
+                videoPath: null,
+                thumbnailPath: '/api/thumbnail/cover.jpg',
+                originalThumbnail: '/api/thumbnail/orig.jpg',
+            })
+        ).toEqual(['/api/thumbnail/orig.jpg']);
+        expect(
+            buildRecipeMediaList({
+                media: null,
+                videoPath: null,
+                thumbnailPath: '/api/thumbnail/cover.jpg',
+                originalThumbnail: null,
+            })
+        ).toEqual(['/api/thumbnail/cover.jpg']);
     });
 
     test('buildShoppingListEntries merges matching ingredients with scaled portions', () => {
