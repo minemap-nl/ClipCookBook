@@ -92,7 +92,7 @@ function isRecoverableOriginalUrl(trimmed: string): boolean {
 
 async function tryYtdlpToFile(sourceUrl: string, destPath: string): Promise<boolean> {
     try {
-        const ytDlp = (await import('yt-dlp-exec')).default;
+        const ytDlp = (await import('@/lib/ytdlp-exec')).default;
         await ytDlp(sourceUrl, withYtdlpCookies({
             output: destPath,
             format: YT_DLP_FORMAT,

@@ -23,8 +23,10 @@ function getYtdlpExecPackageRoot(): string {
     return path.dirname(requireFromHere.resolve('yt-dlp-exec/package.json'));
 }
 
-/** Path to the yt-dlp binary bundled by yt-dlp-exec. */
+/** Path to the yt-dlp binary (optional YT_DLP_PATH override, otherwise bundled by yt-dlp-exec). */
 export function getYtdlpBinaryPath(): string {
+    const custom = process.env.YT_DLP_PATH?.trim();
+    if (custom) return custom;
     const file = process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp';
     return path.join(getYtdlpExecPackageRoot(), 'bin', file);
 }

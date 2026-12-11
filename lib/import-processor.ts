@@ -1,4 +1,4 @@
-import ytDlp from 'yt-dlp-exec';
+import ytDlp from '@/lib/ytdlp-exec';
 import path from 'path';
 import fs from 'fs';
 import { JSDOM } from 'jsdom';
@@ -681,7 +681,10 @@ export async function promoteLegacyFailedImportsOnStartup(): Promise<number> {
     const legacyErrors = await prisma.importJob.findMany({
         where: {
             status: 'ERROR',
-            errorCode: null,
+            OR: [
+                { errorCode: null },
+                { error: { contains: 'crossSpawn._parse' } },
+            ],
             createdAt: { gte: thirtyDaysAgo },
             url: { startsWith: 'http' },
         },
@@ -700,10 +703,11 @@ export async function promoteLegacyFailedImportsOnStartup(): Promise<number> {
 
     for (const job of legacyErrors) {
         const errText = job.error || '';
+        const wasCrossSpawnBug = errText.includes('crossSpawn._parse');
         const { code, retryable } = classifyImportError(new Error(errText), job.url);
         const isShareLink = isInstagramShareUrl(job.url);
 
-        if (!retryable && !isShareLink) {
+        if (!retryable && !isShareLink && !wasCrossSpawnBug) {
             await prisma.importJob.update({
                 where: { id: job.id },
                 data: { errorCode: code },
@@ -711,8 +715,9 @@ export async function promoteLegacyFailedImportsOnStartup(): Promise<number> {
             continue;
         }
 
-        // Retry immediately (staggered) for transient errors, /share/ links, or if cookies were updated since failure
+        // Retry immediately (staggered) for transient errors, /share/ links, cross-spawn regression, or fresh cookies
         const shouldRunSoon =
+            wasCrossSpawnBug ||
             code === 'TRANSIENT_AI' ||
             code === 'TRANSIENT_NETWORK' ||
             isShareLink ||
