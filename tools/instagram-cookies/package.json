@@ -6,6 +6,6 @@
     "refresh": "node refresh.mjs"
   },
   "dependencies": {
-    "playwright": "^1.64.1"
+    "playwright": "^1.66.0"
   }
 }

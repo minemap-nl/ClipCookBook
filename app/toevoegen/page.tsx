@@ -34,32 +34,73 @@ export default function Toevoegen() {
 
     // Queue State
     const [jobs, setJobs] = useState<any[]>([]);
+    const [retryingId, setRetryingId] = useState<string | null>(null);
+
+    const fetchJobsNow = async (signal?: AbortSignal) => {
+        try {
+            const res = await fetch('/api/extract/status?limit=25', {
+                credentials: 'include',
+                signal,
+                cache: 'no-store',
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setJobs(data.jobs || []);
+            }
+        } catch (e) {
+            const msg = e instanceof Error ? e.message : String(e);
+            if (/abort/i.test(msg)) return;
+            console.error("Failed to fetch jobs", e);
+        }
+    };
 
     useEffect(() => {
         const controller = new AbortController();
-
-        const fetchJobs = async () => {
-            try {
-                const res = await fetch('/api/extract/status?limit=10', { signal: controller.signal, cache: 'no-store' });
-                if (res.ok) {
-                    const data = await res.json();
-                    setJobs(data.jobs || []);
-                }
-            } catch (e) {
-                // Ignore benign aborts/restarts during hot reload or route transitions.
-                const msg = e instanceof Error ? e.message : String(e);
-                if (/abort/i.test(msg)) return;
-                console.error("Failed to fetch jobs", e);
-            }
-        };
-
-        fetchJobs();
-        const interval = setInterval(fetchJobs, 3000); // poll elke 3 seconden
+        void fetchJobsNow(controller.signal);
+        const interval = setInterval(() => void fetchJobsNow(controller.signal), 3000);
         return () => {
             controller.abort();
             clearInterval(interval);
         };
     }, []);
+
+    const handleRetryJob = async (jobId: string) => {
+        setRetryingId(jobId);
+        try {
+            await fetch('/api/extract/retry', {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ jobId }),
+            });
+            await fetchJobsNow();
+        } finally {
+            setRetryingId(null);
+        }
+    };
+
+    const handleRetryAllFailed = async () => {
+        setRetryingId('ALL');
+        try {
+            await fetch('/api/extract/retry', {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ all: true }),
+            });
+            await fetchJobsNow();
+        } finally {
+            setRetryingId(null);
+        }
+    };
+
+    const handleDismissJob = async (jobId: string) => {
+        await fetch(`/api/extract/status?id=${encodeURIComponent(jobId)}`, {
+            method: 'DELETE',
+            credentials: 'include',
+        });
+        await fetchJobsNow();
+    };
 
     useEffect(() => {
         fetch('/api/config')
@@ -340,59 +381,136 @@ export default function Toevoegen() {
                         </form>
 
                         {/* Active Jobs UI */}
-                        {jobs.length > 0 && (
-                            <div style={{ marginTop: '40px', paddingTop: '20px', borderTop: '2px solid var(--border-color)' }}>
-                                <h3 style={{ marginBottom: '15px' }}>{isNL ? 'Verwerkingen' : 'Processing Queue'}</h3>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-                                    {jobs.map((job) => (
-                                        <div key={job.id} style={{
-                                            padding: '15px',
-                                            borderRadius: '12px',
-                                            backgroundColor: job.status === 'ERROR' ? '#FFF5F5' : 'var(--bg-secondary)',
-                                            border: `1px solid ${job.status === 'ERROR' ? '#FFEBEB' : 'var(--border-color)'}`,
-                                            display: 'flex',
-                                            justifyContent: 'space-between',
-                                            alignItems: 'center'
-                                        }}>
-                                            <div style={{ flex: 1, overflow: 'hidden', paddingRight: '15px' }}>
-                                                <p style={{ margin: '0 0 5px 0', fontSize: '0.85rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                                    {job.url}
-                                                </p>
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                    {job.status === 'PROCESSING' || job.status === 'PENDING' ? (
-                                                        <span className="spinner" style={{ width: '12px', height: '12px', borderWidth: '2px', borderTopColor: 'var(--primary-color)' }}></span>
-                                                    ) : job.status === 'COMPLETED' ? (
-                                                        <span style={{ color: '#2E7D32', fontWeight: 'bold' }}>✓</span>
-                                                    ) : (
-                                                        <span style={{ color: '#C62828', fontWeight: 'bold' }}>✕</span>
-                                                    )}
-                                                    <span style={{
-                                                        fontWeight: '500',
-                                                        color: job.status === 'ERROR' ? '#C62828' : job.status === 'COMPLETED' ? '#2E7D32' : 'var(--text-primary)'
-                                                    }}>
-                                                        {job.message}
-                                                    </span>
+                        {jobs.length > 0 && (() => {
+                            const retryableJobs = jobs.filter(
+                                (j) => (j.status === 'ERROR' || j.status === 'RETRY_SCHEDULED') && /^https?:\/\//i.test(j.url || '')
+                            );
+                            return (
+                                <div style={{ marginTop: '40px', paddingTop: '20px', borderTop: '2px solid var(--border-color)' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '15px' }}>
+                                        <h3 style={{ margin: 0 }}>{isNL ? 'Verwerkingen' : 'Processing Queue'}</h3>
+                                        {retryableJobs.length >= 2 && (
+                                            <button
+                                                type="button"
+                                                onClick={handleRetryAllFailed}
+                                                disabled={retryingId !== null}
+                                                className="btn btn-secondary"
+                                                style={{ padding: '6px 14px', fontSize: '0.85rem' }}
+                                            >
+                                                {retryingId === 'ALL'
+                                                    ? (isNL ? 'Herstarten...' : 'Retrying...')
+                                                    : (isNL ? `Alle ${retryableJobs.length} opnieuw proberen` : `Retry all ${retryableJobs.length}`)}
+                                            </button>
+                                        )}
+                                    </div>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
+                                        {jobs.map((job) => {
+                                            const isRetryScheduled = job.status === 'RETRY_SCHEDULED';
+                                            const isError = job.status === 'ERROR';
+                                            const isCompleted = job.status === 'COMPLETED';
+                                            const isAuthBlocked = job.errorCode === 'AUTH_REQUIRED';
+                                            const canRetry = (isError || isRetryScheduled) && /^https?:\/\//i.test(job.url || '');
+                                            const nextRetryLabel = job.nextRetryAt
+                                                ? new Date(job.nextRetryAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                                                : null;
+
+                                            return (
+                                                <div key={job.id} style={{
+                                                    padding: '15px',
+                                                    borderRadius: '12px',
+                                                    backgroundColor: isError ? '#FFF5F5' : isRetryScheduled ? '#FFFBF0' : 'var(--bg-secondary)',
+                                                    border: `1px solid ${isError ? '#FFEBEB' : isRetryScheduled ? '#FDE6A8' : 'var(--border-color)'}`,
+                                                    display: 'flex',
+                                                    justifyContent: 'space-between',
+                                                    alignItems: 'flex-start',
+                                                    gap: '12px',
+                                                    flexWrap: 'wrap',
+                                                }}>
+                                                    <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+                                                        <p style={{ margin: '0 0 5px 0', fontSize: '0.85rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                            {job.url}
+                                                        </p>
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                            {job.status === 'PROCESSING' || job.status === 'PENDING' ? (
+                                                                <span className="spinner" style={{ width: '12px', height: '12px', borderWidth: '2px', borderTopColor: 'var(--primary-color)', flexShrink: 0 }}></span>
+                                                            ) : isCompleted ? (
+                                                                <span style={{ color: '#2E7D32', fontWeight: 'bold' }}>✓</span>
+                                                            ) : isRetryScheduled ? (
+                                                                <span style={{ color: '#B45309', fontWeight: 'bold' }}>↻</span>
+                                                            ) : (
+                                                                <span style={{ color: '#C62828', fontWeight: 'bold' }}>✕</span>
+                                                            )}
+                                                            <span style={{
+                                                                fontWeight: '500',
+                                                                color: isError ? '#C62828' : isCompleted ? '#2E7D32' : isRetryScheduled ? '#92400E' : 'var(--text-primary)'
+                                                            }}>
+                                                                {job.message}
+                                                            </span>
+                                                        </div>
+                                                        {isRetryScheduled && (
+                                                            <p style={{ margin: '5px 0 0 0', fontSize: '0.82rem', color: '#92400E' }}>
+                                                                {isAuthBlocked ? (
+                                                                    <>
+                                                                        {isNL ? 'Vernieuw je sessie via ' : 'Refresh your session via '}
+                                                                        <Link href="/cookies" style={{ textDecoration: 'underline', fontWeight: 600 }}>/cookies</Link>
+                                                                        {isNL ? ' — deze import start daarna automatisch opnieuw.' : ' — this import will resume automatically afterwards.'}
+                                                                    </>
+                                                                ) : nextRetryLabel ? (
+                                                                    isNL
+                                                                        ? `Wordt automatisch opnieuw geprobeerd rond ${nextRetryLabel} (poging ${Math.min((job.retryCount || 0) + 1, job.maxRetries || 8)}/${job.maxRetries || 8}).`
+                                                                        : `Will retry automatically around ${nextRetryLabel} (attempt ${Math.min((job.retryCount || 0) + 1, job.maxRetries || 8)}/${job.maxRetries || 8}).`
+                                                                ) : null}
+                                                            </p>
+                                                        )}
+                                                        {job.error && (
+                                                            <p style={{ margin: '5px 0 0 0', fontSize: '0.82rem', color: isRetryScheduled ? '#78350F' : '#C62828', wordBreak: 'break-word' }}>
+                                                                {job.error}
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                                                        {isCompleted && job.recipeId && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => router.push(`/recept/${job.recipeId}`)}
+                                                                className="btn"
+                                                                style={{ padding: '8px 16px', fontSize: '0.9rem' }}
+                                                            >
+                                                                {isNL ? 'Bekijk Recept' : 'View Recipe'}
+                                                            </button>
+                                                        )}
+                                                        {canRetry && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleRetryJob(job.id)}
+                                                                disabled={retryingId !== null}
+                                                                className="btn btn-secondary"
+                                                                style={{ padding: '6px 12px', fontSize: '0.85rem' }}
+                                                            >
+                                                                {retryingId === job.id
+                                                                    ? (isNL ? 'Bezig...' : 'Working...')
+                                                                    : (isNL ? 'Nu opnieuw' : 'Retry now')}
+                                                            </button>
+                                                        )}
+                                                        {(isError || isRetryScheduled) && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleDismissJob(job.id)}
+                                                                title={isNL ? 'Verwijder uit wachtrij' : 'Remove from queue'}
+                                                                aria-label={isNL ? 'Verwijder uit wachtrij' : 'Remove from queue'}
+                                                                style={{ background: 'none', border: 'none', color: 'var(--text-light)', cursor: 'pointer', padding: '4px 8px', fontSize: '1rem' }}
+                                                            >
+                                                                ✕
+                                                            </button>
+                                                        )}
+                                                    </div>
                                                 </div>
-                                                {job.error && (
-                                                    <p style={{ margin: '5px 0 0 0', fontSize: '0.85rem', color: '#C62828' }}>
-                                                        {job.error}
-                                                    </p>
-                                                )}
-                                            </div>
-                                            {job.status === 'COMPLETED' && job.recipeId && (
-                                                <button
-                                                    onClick={() => router.push(`/recept/${job.recipeId}`)}
-                                                    className="btn"
-                                                    style={{ padding: '8px 16px', fontSize: '0.9rem', flexShrink: 0 }}
-                                                >
-                                                    {isNL ? 'Bekijk Recept' : 'View Recipe'}
-                                                </button>
-                                            )}
-                                        </div>
-                                    ))}
+                                            );
+                                        })}
+                                    </div>
                                 </div>
-                            </div>
-                        )}
+                            );
+                        })()}
                     </div>
                 ) : activeTab === 'photo' ? (
                     // --- TAB 1B: Photo Importer ---

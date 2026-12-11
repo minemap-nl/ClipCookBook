@@ -1,25 +1,35 @@
 import { NextResponse } from 'next/server';
 import path from 'path';
 import fs from 'fs';
-import os from 'os';
+import crypto from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { extractRecipeDataFromImages } from '@/lib/extractor';
 import { isAiProcessingEnabled } from '@/lib/process-method';
-import DOMPurify from 'dompurify';
-import { JSDOM } from 'jsdom';
+import { isTrustedAdminRequest } from '@/lib/request-trust';
+import { sanitizeText } from '@/lib/sanitize';
 
-export const maxDuration = 300; // Allows Vercel hobby plan to run for 5 minutes if needed
+export const maxDuration = 300;
 
-function sanitize(text: string | null | undefined) {
-    if (!text) return "";
-    const window = new JSDOM('').window;
-    const purify = DOMPurify(window);
-    return purify.sanitize(text);
-}
+const ALLOWED_IMAGE_MIMES: Record<string, string> = {
+    'image/jpeg': '.jpg',
+    'image/jpg': '.jpg',
+    'image/png': '.png',
+    'image/webp': '.webp',
+    'image/heic': '.heic',
+    'image/heif': '.heif',
+};
+
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+const MAX_PHOTOS = 10;
 
 export async function POST(req: Request) {
+    const trust = await isTrustedAdminRequest(req);
+    if (!trust.ok) {
+        return NextResponse.json({ error: 'Niet geautoriseerd' }, { status: 401 });
+    }
+
     if (!isAiProcessingEnabled()) {
-        return NextResponse.json({ error: "AI verwerking staat momenteel uit." }, { status: 403 });
+        return NextResponse.json({ error: 'AI verwerking staat momenteel uit.' }, { status: 403 });
     }
 
     try {
@@ -29,24 +39,25 @@ export async function POST(req: Request) {
         if (!files || files.length === 0) {
             return NextResponse.json({ error: "Geen foto's geselecteerd" }, { status: 400 });
         }
+        if (files.length > MAX_PHOTOS) {
+            return NextResponse.json({ error: `Maximaal ${MAX_PHOTOS} foto's per keer.` }, { status: 400 });
+        }
 
-        // --- Rate Limiting Protection ---
         const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000);
         const recentJobsCount = await prisma.importJob.count({
-            where: { createdAt: { gte: fifteenMinutesAgo } }
+            where: { createdAt: { gte: fifteenMinutesAgo } },
         });
 
         if (recentJobsCount >= 10) {
-            return NextResponse.json({ error: "Rate limit overschreden. Probeer het later opnieuw." }, { status: 429 });
+            return NextResponse.json({ error: 'Rate limit overschreden. Probeer het later opnieuw.' }, { status: 429 });
         }
 
-        // Job record aanmaken voor feedback (al gaat dit in 1 req, het is netjes voor logging)
         const job = await prisma.importJob.create({
             data: {
                 url: 'photo-upload-' + Date.now(),
                 status: 'PROCESSING',
-                message: 'Foto(s) uploaden en analyseren...'
-            }
+                message: "Foto('s) uploaden en analyseren...",
+            },
         });
 
         const thumbsDir = path.join(process.cwd(), 'public', 'thumbnails');
@@ -58,13 +69,27 @@ export async function POST(req: Request) {
         const savedFileNames: string[] = [];
 
         for (const file of files) {
-            // Validate mimetype
-            if (!file.type.startsWith('image/')) {
-                await prisma.importJob.update({ where: { id: job.id }, data: { status: 'ERROR', error: "Ongeldig bestandstype." } });
-                return NextResponse.json({ error: "Ongeldig bestandstype. Alleen foto's (image/*)." }, { status: 400 });
+            const mime = (file.type || '').toLowerCase().trim();
+            const ext = ALLOWED_IMAGE_MIMES[mime];
+            if (!ext) {
+                await prisma.importJob.update({
+                    where: { id: job.id },
+                    data: { status: 'ERROR', error: 'Ongeldig bestandstype.' },
+                });
+                return NextResponse.json(
+                    { error: "Ongeldig bestandstype. Alleen JPEG, PNG, WebP of HEIC foto's." },
+                    { status: 400 }
+                );
             }
 
-            const ext = path.extname(file.name) || '.jpg';
+            if (file.size === 0 || file.size > MAX_IMAGE_BYTES) {
+                await prisma.importJob.update({
+                    where: { id: job.id },
+                    data: { status: 'ERROR', error: 'Bestandsgrootte ongeldig (max 20 MB).' },
+                });
+                return NextResponse.json({ error: 'Foto is leeg of groter dan 20 MB.' }, { status: 413 });
+            }
+
             const id = crypto.randomUUID();
             const thumbName = `${id}${ext}`;
             const thumbPath = path.join(thumbsDir, thumbName);
@@ -76,70 +101,72 @@ export async function POST(req: Request) {
             savedFileNames.push(`/api/thumbnail/${thumbName}`);
         }
 
-        // --- Start AI Extractie ---
-        await prisma.importJob.update({ where: { id: job.id }, data: { message: "AI analyseert foto('s)... dit kan even duren." } });
+        await prisma.importJob.update({
+            where: { id: job.id },
+            data: { message: "AI analyseert foto('s)... dit kan even duren." },
+        });
 
         let extracted;
         try {
-            extracted = await extractRecipeDataFromImages(savedFilePaths, "");
+            extracted = await extractRecipeDataFromImages(savedFilePaths, '');
         } catch (e: any) {
-            await prisma.importJob.update({ where: { id: job.id }, data: { status: 'ERROR', error: e.message } });
+            await prisma.importJob.update({
+                where: { id: job.id },
+                data: { status: 'ERROR', error: e?.message || 'AI fout' },
+            });
 
-            // If it's our structured "Not a recipe" error, return a 400 Bad Request instead of a 500 server crash
-            if (e.message && e.message.toLowerCase().includes("geen recept of voedsel")) {
+            if (e?.message && e.message.toLowerCase().includes('geen recept of voedsel')) {
                 return NextResponse.json({ error: e.message }, { status: 400 });
             }
 
-            return NextResponse.json({ error: "Fout bij de AI foto analyse", details: e.message }, { status: 500 });
+            return NextResponse.json({ error: 'Fout bij de AI foto analyse', details: e?.message }, { status: 500 });
         }
 
-        let finalTitle = sanitize(extracted?.title || "Nieuw Recept uit Foto's");
-        let finalDescription = extracted?.description ? sanitize(extracted.description) : null;
-        let finalTags = extracted?.tags || [];
+        const finalTitle = sanitizeText(extracted?.title || "Nieuw Recept uit Foto's");
+        const finalDescription = extracted?.description ? sanitizeText(extracted.description) : null;
+        const finalTags = extracted?.tags || [];
 
-        let primaryThumbnail = savedFileNames.length > 0 ? savedFileNames[0] : null;
-        let suggestedThumbnails = savedFileNames.length > 0 ? savedFileNames.join(',') : null;
+        const primaryThumbnail = savedFileNames.length > 0 ? savedFileNames[0] : null;
+        const suggestedThumbnails = savedFileNames.length > 0 ? savedFileNames.join(',') : null;
 
-        await prisma.importJob.update({ where: { id: job.id }, data: { message: "Recept opslaan..." } });
+        await prisma.importJob.update({ where: { id: job.id }, data: { message: 'Recept opslaan...' } });
 
-        // Save to database
         const recipe = await prisma.recipe.create({
             data: {
                 title: finalTitle,
                 description: finalDescription,
-                tags: finalTags.length > 0 ? sanitize(finalTags.join(',')) : null,
-                originalUrl: "Handmatige Foto Upload",
+                tags: finalTags.length > 0 ? sanitizeText(finalTags.join(',')) : null,
+                originalUrl: 'Handmatige Foto Upload',
                 videoPath: null,
                 thumbnailPath: primaryThumbnail,
                 originalThumbnail: primaryThumbnail,
-                suggestedThumbnails: suggestedThumbnails,
+                suggestedThumbnails,
                 media: suggestedThumbnails,
                 portions: extracted?.portions || 4,
                 ingredients: {
                     create: (extracted?.ingredients || []).map((i: any) => ({
-                        name: sanitize(i.name),
+                        name: sanitizeText(i.name),
                         amount: i.amount,
-                        unit: sanitize(i.unit || "")
-                    }))
+                        unit: sanitizeText(i.unit || ''),
+                    })),
                 },
                 steps: {
                     create: (extracted?.steps || []).map((s: any, idx: number) => ({
-                        description: sanitize(s),
-                        order: idx + 1
-                    }))
-                }
-            }
+                        description: sanitizeText(s),
+                        order: idx + 1,
+                    })),
+                },
+            },
         });
 
         await prisma.importJob.update({
             where: { id: job.id },
-            data: { status: 'COMPLETED', recipeId: recipe.id, message: "Klaar!" }
+            data: { status: 'COMPLETED', recipeId: recipe.id, message: 'Klaar!' },
         });
 
         return NextResponse.json({ success: true, recipeId: recipe.id });
-
-    } catch (error: any) {
-        console.error("Upload error:", error);
-        return NextResponse.json({ error: "Fout bij upload", details: error.message }, { status: 500 });
+    } catch (error) {
+        console.error('Upload error:', error);
+        return NextResponse.json({ error: 'Fout bij upload' }, { status: 500 });
     }
 }

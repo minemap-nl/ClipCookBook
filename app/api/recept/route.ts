@@ -1,60 +1,93 @@
 import { NextResponse } from 'next/server';
+import crypto from 'crypto';
+import fs from 'fs/promises';
+import path from 'path';
 import { prisma } from '@/lib/prisma';
 import { canonicalSourceUrl } from '@/lib/normalize-source-url';
-import DOMPurify from 'dompurify';
-import { JSDOM } from 'jsdom';
+import { isTrustedAdminRequest } from '@/lib/request-trust';
+import { parseSafeBase64Image, sanitizeText } from '@/lib/sanitize';
 
 export const dynamic = 'force-dynamic';
 
-function sanitize(text: string | null | undefined) {
-    if (!text) return "";
-    const window = new JSDOM('').window;
-    const purify = DOMPurify(window);
-    return purify.sanitize(text);
-}
+const ALLOWED_IMAGE_MIMES: Record<string, string> = {
+    'image/jpeg': '.jpg',
+    'image/jpg': '.jpg',
+    'image/png': '.png',
+    'image/webp': '.webp',
+    'image/gif': '.gif',
+    'image/heic': '.heic',
+    'image/heif': '.heif',
+};
+
+const ALLOWED_VIDEO_MIMES: Record<string, string> = {
+    'video/mp4': '.mp4',
+    'video/quicktime': '.mov',
+    'video/webm': '.webm',
+};
+
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 150 * 1024 * 1024;
 
 // Haal alle recepten op
-export async function GET() {
+export async function GET(req: Request) {
+    const trust = await isTrustedAdminRequest(req);
+    if (!trust.ok) {
+        return NextResponse.json({ error: 'Niet geautoriseerd' }, { status: 401 });
+    }
+
     const recipes = await prisma.recipe.findMany({
         orderBy: { createdAt: 'desc' },
-        include: { ingredients: true }
+        include: { ingredients: true },
     });
 
-    // Transform old static paths to API routes for standalone mode
-    // Strip .mp4 to bypass IDM extension discovery
     const transformVid = (p: string | null) => {
         if (!p) return null;
-        return p.replace(/^\/videos\//, '/api/v/')
-                .replace(/^\/api\/video\//, '/api/v/')
-                .replace(/\.mp4$/i, '');
+        return p
+            .replace(/^\/videos\//, '/api/v/')
+            .replace(/^\/api\/video\//, '/api/v/')
+            .replace(/\.mp4$/i, '');
     };
 
-    const transformed = recipes.map(r => ({
+    const transformed = recipes.map((r) => ({
         ...r,
         thumbnailPath: r.thumbnailPath?.replace(/^\/thumbnails\//, '/api/thumbnail/') ?? null,
         videoPath: transformVid(r.videoPath),
-        media: r.media?.split(',').map(item => {
-            const trimmed = item.trim();
-            if (trimmed.includes('/api/v/') || trimmed.includes('/api/video/') || trimmed.includes('/videos/') || trimmed.match(/\.(mp4|mov|webm)$/i)) {
-                return transformVid(trimmed);
-            }
-            return trimmed;
-        }).join(',') ?? null,
+        media:
+            r.media
+                ?.split(',')
+                .map((item) => {
+                    const trimmed = item.trim();
+                    if (
+                        trimmed.includes('/api/v/') ||
+                        trimmed.includes('/api/video/') ||
+                        trimmed.includes('/videos/') ||
+                        trimmed.match(/\.(mp4|mov|webm)$/i)
+                    ) {
+                        return transformVid(trimmed);
+                    }
+                    return trimmed;
+                })
+                .join(',') ?? null,
     }));
 
     return NextResponse.json(transformed);
 }
 
-// Handmatig een recept toevoegen (Ondersteunt nu JSON én FormData voor video uploads)
+// Handmatig een recept toevoegen (Ondersteunt JSON én FormData voor video/foto uploads)
 export async function POST(req: Request) {
+    const trust = await isTrustedAdminRequest(req);
+    if (!trust.ok) {
+        return NextResponse.json({ error: 'Niet geautoriseerd' }, { status: 401 });
+    }
+
     try {
         const contentType = req.headers.get('content-type') || '';
 
-        let title = "Naamloos Recept";
-        let description = null;
-        let tags = null;
+        let title = 'Naamloos Recept';
+        let description: string | null = null;
+        let tags: string | null = null;
         let portions = 4;
-        let originalUrl = null;
+        let originalUrl: string | null = null;
         let ingredientsData: any[] = [];
         let stepsData: any[] = [];
         let videoPath: string | null = null;
@@ -63,11 +96,11 @@ export async function POST(req: Request) {
 
         if (contentType.includes('multipart/form-data')) {
             const formData = await req.formData();
-            title = formData.get('title') as string || "Naamloos Recept";
-            description = formData.get('description') as string || null;
-            tags = formData.get('tags') as string || null;
-            portions = parseInt(formData.get('portions') as string || '4', 10);
-            originalUrl = formData.get('originalUrl') as string || null;
+            title = (formData.get('title') as string) || 'Naamloos Recept';
+            description = (formData.get('description') as string) || null;
+            tags = (formData.get('tags') as string) || null;
+            portions = Math.max(1, Math.min(100, parseInt((formData.get('portions') as string) || '4', 10) || 4));
+            originalUrl = (formData.get('originalUrl') as string) || null;
 
             const ingredientsStr = formData.get('ingredients') as string;
             if (ingredientsStr) ingredientsData = JSON.parse(ingredientsStr);
@@ -77,107 +110,109 @@ export async function POST(req: Request) {
 
             const thumbnailData = formData.get('thumbnail') as string;
             if (thumbnailData && thumbnailData.startsWith('data:image')) {
-                const matches = thumbnailData.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
-                if (matches && matches.length === 3) {
-                    const crypto = require('crypto');
-                    const fs = require('fs/promises');
-                    const path = require('path');
+                const parsed = parseSafeBase64Image(thumbnailData);
+                if (parsed) {
                     const thumbsDir = path.join(process.cwd(), 'public', 'thumbnails');
                     await fs.mkdir(thumbsDir, { recursive: true });
-
-                    const buffer = Buffer.from(matches[2], 'base64');
-                    const filename = `crop-${crypto.randomUUID()}.jpg`;
-                    await fs.writeFile(path.join(thumbsDir, filename), buffer);
+                    const filename = `crop-${crypto.randomUUID()}${parsed.ext}`;
+                    await fs.writeFile(path.join(thumbsDir, filename), parsed.buffer);
                     thumbnailPath = `/api/thumbnail/${filename}`;
                 }
             }
 
             const mediaFiles = formData.getAll('mediaFiles') as File[];
 
-            // Save media if present
             if (mediaFiles && mediaFiles.length > 0) {
-                const crypto = require('crypto');
-                const fs = require('fs/promises');
-                const path = require('path');
-
                 const videosDir = path.join(process.cwd(), 'public', 'videos');
                 const thumbsDir = path.join(process.cwd(), 'public', 'thumbnails');
 
-                // Ensure directories exist
                 await fs.mkdir(videosDir, { recursive: true });
                 await fs.mkdir(thumbsDir, { recursive: true });
 
                 const savedMediaPaths: string[] = [];
 
-                for (const file of mediaFiles) {
-                    if (file.size === 0) continue;
+                for (const file of mediaFiles.slice(0, 15)) {
+                    if (!file || file.size === 0) continue;
 
-                    const isVid = file.type.startsWith('video/');
-                    const ext = path.extname(file.name) || (isVid ? '.mp4' : '.jpg');
-                    const filename = crypto.randomUUID() + ext;
+                    const mime = (file.type || '').toLowerCase().trim();
+                    const videoExt = ALLOWED_VIDEO_MIMES[mime];
+                    const imageExt = ALLOWED_IMAGE_MIMES[mime];
+                    if (!videoExt && !imageExt) {
+                        return NextResponse.json(
+                            { error: 'Ongeldig bestandstype in mediaFiles.' },
+                            { status: 400 }
+                        );
+                    }
 
+                    const isVid = Boolean(videoExt);
+                    const maxSize = isVid ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+                    if (file.size > maxSize) {
+                        return NextResponse.json({ error: 'Mediabestand is te groot.' }, { status: 413 });
+                    }
+
+                    const ext = videoExt || imageExt;
+                    const id = crypto.randomUUID();
+                    const filename = `${id}${ext}`;
                     const targetDir = isVid ? videosDir : thumbsDir;
-                    const apiPrefix = isVid ? '/api/v/' : '/api/thumbnail/';
 
                     const buffer = Buffer.from(await file.arrayBuffer());
                     await fs.writeFile(path.join(targetDir, filename), buffer);
 
-                    savedMediaPaths.push(`${apiPrefix}${filename}`);
+                    savedMediaPaths.push(isVid ? `/api/v/${id}` : `/api/thumbnail/${filename}`);
                 }
 
                 if (savedMediaPaths.length > 0) {
-                    const v = savedMediaPaths.find(p => p.includes('/api/v/')) || null;
+                    const v = savedMediaPaths.find((p) => p.includes('/api/v/')) || null;
                     if (v) videoPath = v;
-                    const thumbFromMedia = savedMediaPaths.find(p => p.includes('/api/thumbnail/')) || null;
-                    if (thumbFromMedia) thumbnailPath = thumbFromMedia;
+                    const thumbFromMedia = savedMediaPaths.find((p) => p.includes('/api/thumbnail/')) || null;
+                    if (thumbFromMedia && !thumbnailPath) thumbnailPath = thumbFromMedia;
                     mediaGallery = savedMediaPaths.join(',');
                 }
             }
-
         } else {
-            // Fallback for old JSON requests
             const data = await req.json();
-            title = data.title || "Naamloos Recept";
+            title = data.title || 'Naamloos Recept';
             description = data.description || null;
             tags = data.tags || null;
-            portions = data.portions ? parseInt(data.portions, 10) : 4;
+            portions = Math.max(1, Math.min(100, (data.portions ? parseInt(data.portions, 10) : 4) || 4));
             originalUrl = data.originalUrl || null;
-            ingredientsData = data.ingredients || [];
-            stepsData = data.steps || [];
+            ingredientsData = Array.isArray(data.ingredients) ? data.ingredients : [];
+            stepsData = Array.isArray(data.steps) ? data.steps : [];
         }
 
         const recipe = await prisma.recipe.create({
             data: {
-                title: sanitize(title),
-                description: description ? sanitize(description) : null,
-                tags: sanitize(tags),
-                portions: portions,
+                title: sanitizeText(title),
+                description: description ? sanitizeText(description) : null,
+                tags: tags ? sanitizeText(tags) : null,
+                portions,
                 originalUrl: originalUrl
                     ? /^\s*https?:\/\//i.test(originalUrl)
-                        ? canonicalSourceUrl(originalUrl) || sanitize(originalUrl)
-                        : sanitize(originalUrl)
+                        ? canonicalSourceUrl(originalUrl) || sanitizeText(originalUrl)
+                        : sanitizeText(originalUrl)
                     : null,
-                videoPath: videoPath,
-                thumbnailPath: thumbnailPath,
+                videoPath,
+                thumbnailPath,
                 originalThumbnail: thumbnailPath,
                 media: mediaGallery,
                 ingredients: {
                     create: ingredientsData.map((i: any) => ({
-                        name: sanitize(i.name),
-                        amount: i.amount ? parseFloat(i.amount) : null,
-                        unit: sanitize(i.unit || "")
-                    }))
+                        name: sanitizeText(i.name),
+                        amount: i.amount !== null && i.amount !== '' && !Number.isNaN(parseFloat(i.amount)) ? parseFloat(i.amount) : null,
+                        unit: sanitizeText(i.unit || ''),
+                    })),
                 },
                 steps: {
                     create: stepsData.map((s: any, idx: number) => ({
-                        description: sanitize(typeof s === 'string' ? s : s.description),
-                        order: idx + 1
-                    }))
-                }
-            }
+                        description: sanitizeText(typeof s === 'string' ? s : s.description),
+                        order: idx + 1,
+                    })),
+                },
+            },
         });
         return NextResponse.json({ success: true, recipeId: recipe.id });
-    } catch (e: any) {
-        return NextResponse.json({ error: "Kan recept niet toevoegen", details: e.message }, { status: 500 });
+    } catch (e) {
+        console.error('Create recipe error:', e);
+        return NextResponse.json({ error: 'Kan recept niet toevoegen' }, { status: 500 });
     }
 }

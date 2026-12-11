@@ -137,16 +137,14 @@ export default function CoverPhotoSelector({ imageUrl, onCrop }: CoverPhotoSelec
         const currentPanX = panRef.current.x;
         const currentPanY = panRef.current.y;
 
-        // Calculate source rectangle
-        // The container displays 0..containerW
-        // The corresponding original image pixels are:
+        // Calculate source rectangle matching exact 4:3 output aspect ratio (never stretches on subpixel rounding)
         const srcX = -currentPanX / z;
         const srcY = -currentPanY / z;
         const srcW = containerW / z;
-        const srcH = containerH / z;
+        const srcH = srcW * (outputHeight / outputWidth);
 
         ctx.drawImage(imageRef.current, srcX, srcY, srcW, srcH, 0, 0, outputWidth, outputHeight);
-        onCrop(canvas.toDataURL('image/jpeg', 0.85));
+        onCrop(canvas.toDataURL('image/jpeg', 0.88));
     }, [onCrop]);
 
     useEffect(() => {
@@ -511,15 +509,13 @@ export default function CoverPhotoSelector({ imageUrl, onCrop }: CoverPhotoSelec
                                         canvas.height = 600;
                                         
                                         const srcW = containerW / currentMinZ;
-                                        const srcH = containerH / currentMinZ;
+                                        const srcH = srcW * (600 / 800);
                                         
-                                        let sx = 0;
-                                        let sy = 0;
-                                        if (imgW * currentMinZ < containerW) sx = -(containerW - imgW * currentMinZ) / 2 / currentMinZ;
-                                        if (imgH * currentMinZ < containerH) sy = -(containerH - imgH * currentMinZ) / 2 / currentMinZ;
+                                        const sx = Math.max(0, (imgW - srcW) / 2);
+                                        const sy = Math.max(0, (imgH - srcH) / 2);
 
                                         ctx.drawImage(imageRef.current, sx, sy, srcW, srcH, 0, 0, 800, 600);
-                                        onCrop(canvas.toDataURL('image/jpeg', 0.85));
+                                        onCrop(canvas.toDataURL('image/jpeg', 0.88));
                                     }
                                 }
                             }, 100);

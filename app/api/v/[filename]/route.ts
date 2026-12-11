@@ -48,18 +48,46 @@ export async function GET(req: Request, props: { params: Promise<{ filename: str
         return NextResponse.json({ error: "Ongeldig pad" }, { status: 400 });
     }
 
-    if (!fs.existsSync(filePath)) {
+    if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
         return NextResponse.json({ error: "Video niet gevonden" }, { status: 404 });
     }
 
     const stat = fs.statSync(filePath);
     const fileSize = stat.size;
+    if (fileSize <= 0) {
+        return NextResponse.json({ error: "Leeg videobestand" }, { status: 404 });
+    }
+    const ext = path.extname(filePath).toLowerCase();
+    const contentType = ext === '.webm' ? 'video/webm' : ext === '.mov' ? 'video/quicktime' : 'video/mp4';
     const range = req.headers.get('range');
 
     if (range) {
-        const parts = range.replace(/bytes=/, '').split('-');
-        const start = parseInt(parts[0], 10);
-        const end = parts[1] ? parseInt(parts[1], 10) : Math.min(start + 1024 * 1024, fileSize - 1);
+        const match = /^bytes=(\d*)-(\d*)$/i.exec(range.trim());
+        if (!match) {
+            return new Response(null, {
+                status: 416,
+                headers: { 'Content-Range': `bytes */${fileSize}` },
+            });
+        }
+        const rawStart = match[1];
+        const rawEnd = match[2];
+        let start = rawStart ? parseInt(rawStart, 10) : 0;
+        let end = rawEnd ? parseInt(rawEnd, 10) : Math.min(start + 1024 * 1024, fileSize - 1);
+
+        if (!rawStart && rawEnd) {
+            // Suffix byte range: bytes=-500
+            const suffix = parseInt(rawEnd, 10);
+            start = Math.max(0, fileSize - suffix);
+            end = fileSize - 1;
+        }
+
+        if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start >= fileSize || end < start) {
+            return new Response(null, {
+                status: 416,
+                headers: { 'Content-Range': `bytes */${fileSize}` },
+            });
+        }
+        end = Math.min(end, fileSize - 1);
         const chunkSize = end - start + 1;
 
         const nodeStream = fs.createReadStream(filePath, { start, end });
@@ -90,9 +118,10 @@ export async function GET(req: Request, props: { params: Promise<{ filename: str
                 'Content-Range': `bytes ${start}-${end}/${fileSize}`,
                 'Accept-Ranges': 'bytes',
                 'Content-Length': String(chunkSize),
-                'Content-Type': 'video/mp4',
+                'Content-Type': contentType,
                 'Cache-Control': 'no-cache, no-store, must-revalidate',
                 'X-Content-Type-Options': 'nosniff',
+                'Cross-Origin-Resource-Policy': 'same-origin',
                 'Content-Disposition': 'inline',
                 'Pragma': 'no-cache',
                 'Expires': '0',
@@ -127,9 +156,10 @@ export async function GET(req: Request, props: { params: Promise<{ filename: str
         status: 200,
         headers: {
             'Content-Length': String(fileSize),
-            'Content-Type': 'video/mp4',
+            'Content-Type': contentType,
             'Accept-Ranges': 'bytes',
             'X-Content-Type-Options': 'nosniff',
+            'Cross-Origin-Resource-Policy': 'same-origin',
             'Content-Disposition': 'inline',
             'Cache-Control': 'no-cache, no-store, must-revalidate',
             'Pragma': 'no-cache',

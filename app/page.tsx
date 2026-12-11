@@ -25,14 +25,17 @@ export default function Home() {
 
     // Queue State
     const [activeJobs, setActiveJobs] = useState<any[]>([]);
+    const [retryJobs, setRetryJobs] = useState<any[]>([]);
 
     useEffect(() => {
         const fetchJobs = async () => {
             try {
-                const res = await fetch('/api/extract/status?limit=10');
+                const res = await fetch('/api/extract/status?limit=20', { credentials: 'include', cache: 'no-store' });
                 if (res.ok) {
                     const data = await res.json();
-                    setActiveJobs(data.jobs?.filter((j: any) => j.status === 'PROCESSING' || j.status === 'PENDING') || []);
+                    const all = data.jobs || [];
+                    setActiveJobs(all.filter((j: any) => j.status === 'PROCESSING' || j.status === 'PENDING'));
+                    setRetryJobs(all.filter((j: any) => j.status === 'RETRY_SCHEDULED'));
                 }
             } catch (e) {
                 console.error("Failed to fetch active jobs", e);
@@ -40,7 +43,7 @@ export default function Home() {
         };
 
         fetchJobs();
-        const interval = setInterval(fetchJobs, 3000); // poll elke 3 seconden
+        const interval = setInterval(fetchJobs, 5000);
         return () => clearInterval(interval);
     }, []);
     useEffect(() => {
@@ -195,7 +198,7 @@ export default function Home() {
 
             {activeJobs.length > 0 && (
                 <div style={{
-                    marginBottom: '20px',
+                    marginBottom: '12px',
                     padding: '12px 20px',
                     backgroundColor: 'rgba(255, 90, 95, 0.05)',
                     border: '1px solid rgba(255, 90, 95, 0.3)',
@@ -214,6 +217,41 @@ export default function Home() {
                     </Link>
                 </div>
             )}
+
+            {retryJobs.length > 0 && (() => {
+                const authBlockedCount = retryJobs.filter((j: any) => j.errorCode === 'AUTH_REQUIRED').length;
+                return (
+                    <div style={{
+                        marginBottom: '20px',
+                        padding: '12px 20px',
+                        backgroundColor: '#FFFBF0',
+                        border: '1px solid #FDE6A8',
+                        borderRadius: '12px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '12px',
+                        flexWrap: 'wrap',
+                    }}>
+                        <span style={{ fontSize: '0.92rem', fontWeight: '500', color: '#92400E' }}>
+                            ↻ {retryJobs.length}{' '}
+                            {isNL
+                                ? (retryJobs.length === 1 ? 'import wacht op automatische herpoging' : 'imports wachten op automatische herpoging')
+                                : (retryJobs.length === 1 ? 'import queued for automatic retry' : 'imports queued for automatic retry')}
+                            {authBlockedCount > 0 && (
+                                <>
+                                    {' · '}
+                                    <Link href="/cookies" style={{ color: '#92400E', textDecoration: 'underline', fontWeight: 600 }}>
+                                        {isNL ? `${authBlockedCount} wacht op cookies (/cookies)` : `${authBlockedCount} waiting for cookies (/cookies)`}
+                                    </Link>
+                                </>
+                            )}
+                        </span>
+                        <Link href="/toevoegen" style={{ marginLeft: 'auto', fontSize: '0.85rem', color: '#92400E', textDecoration: 'underline' }}>
+                            {isNL ? 'Wachtrij bekijken' : 'View queue'}
+                        </Link>
+                    </div>
+                );
+            })()}
 
             <div style={{ marginBottom: '30px', display: 'flex', flexDirection: 'column', gap: '15px' }}>
                 <div style={{ display: 'flex', gap: '10px' }}>
@@ -323,8 +361,9 @@ export default function Home() {
                 </div>
             ) : (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '20px' }}>
-                    {filtered.map(recipe => {
+                    {filtered.map((recipe, idx) => {
                         const isSelected = selectedRecipes.has(recipe.id);
+                        const isLcpCandidate = idx < 2;
 
                         const cardContent = (
                             <div
@@ -343,7 +382,8 @@ export default function Home() {
                                             url={recipe.thumbnailPath}
                                             alt={recipe.title}
                                             style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center' }}
-                                            loading="lazy"
+                                            loading={isLcpCandidate ? undefined : 'lazy'}
+                                            fetchPriority={isLcpCandidate ? 'high' : undefined}
                                         />
                                     </div>
                                 ) : recipe.videoPath ? (

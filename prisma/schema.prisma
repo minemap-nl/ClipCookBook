@@ -8,21 +8,21 @@ datasource db {
 }
 
 model Recipe {
-  id            String       @id @default(cuid())
-  title         String
-  description   String?
-  tags          String?
-  originalUrl   String?
-  videoPath     String?
+  id                  String       @id @default(cuid())
+  title               String
+  description         String?
+  tags                String?
+  originalUrl         String?
+  videoPath           String?
   thumbnailPath       String?
   originalThumbnail   String?
   suggestedThumbnails String?
   media               String?      // Separate column for the Media Gallery Array
   portions            Int          @default(4)
-  ingredients   Ingredient[]
-  steps         Step[]
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  ingredients         Ingredient[]
+  steps               Step[]
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
 }
 
 model Ingredient {
@@ -43,13 +43,18 @@ model Step {
 }
 
 model ImportJob {
-  id        String   @id @default(cuid())
-  url       String
-  deepSearch Boolean  @default(false)
-  status    String   @default("PENDING") // PENDING, PROCESSING, COMPLETED, ERROR
-  message   String   @default("Wachten in wachtrij...") // Progress message
-  recipeId  String?
-  error     String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id            String    @id @default(cuid())
+  url           String
+  deepSearch    Boolean   @default(false)
+  status        String    @default("PENDING") // PENDING, PROCESSING, RETRY_SCHEDULED, COMPLETED, ERROR
+  message       String    @default("Wachten in wachtrij...") // Progress message
+  recipeId      String?
+  error         String?
+  errorCode     String?   // TRANSIENT_AI, TRANSIENT_NETWORK, AUTH_REQUIRED, PERMANENT
+  retryCount    Int       @default(0)
+  maxRetries    Int       @default(8)
+  nextRetryAt   DateTime?
+  lastAttemptAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 }

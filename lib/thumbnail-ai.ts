@@ -1,4 +1,5 @@
 import { GoogleGenAI, Type } from '@google/genai';
+import { computePixel4x3Crop, getOrientedImageDimensions } from '@/lib/ffmpeg';
 
 export interface ThumbnailAiCandidate {
     index: number;
@@ -18,47 +19,28 @@ export interface ThumbnailAiTopCandidate {
     crop: ThumbnailCropBox;
 }
 
-function clamp(n: number, min: number, max: number) {
-    return Math.max(min, Math.min(max, n));
+/**
+ * Enforces a true pixel-space 4:3 aspect ratio for the given image dimensions and clamps inside [0..1].
+ */
+export function enforce4x3AndClamp(
+    crop: ThumbnailCropBox,
+    imgWidth = 4,
+    imgHeight = 3
+): ThumbnailCropBox {
+    const safeW = Math.max(1, imgWidth);
+    const safeH = Math.max(1, imgHeight);
+    const rect = computePixel4x3Crop(safeW, safeH, crop);
+    return {
+        x: rect.left / safeW,
+        y: rect.top / safeH,
+        w: rect.width / safeW,
+        h: rect.height / safeH,
+    };
 }
 
-function enforce4x3AndClamp(crop: ThumbnailCropBox): ThumbnailCropBox {
-    // Keep crop centered, but force a 4:3 aspect ratio and clamp inside the image.
-    let x = crop.x;
-    let y = crop.y;
-    let w = crop.w;
-    let h = crop.h;
-
-    if (!Number.isFinite(x)) x = 0;
-    if (!Number.isFinite(y)) y = 0;
-    if (!Number.isFinite(w) || w <= 0) w = 1;
-    if (!Number.isFinite(h) || h <= 0) h = 1;
-
-    const target = 4 / 3;
-    const aspect = w / h;
-    const cx = x + w / 2;
-    const cy = y + h / 2;
-
-    if (aspect > target) {
-        // Too wide -> increase height
-        const newH = w / target;
-        h = newH;
-    } else {
-        // Too tall -> increase width
-        const newW = h * target;
-        w = newW;
-    }
-
-    w = clamp(w, 0.01, 1);
-    h = clamp(h, 0.01, 1);
-
-    x = cx - w / 2;
-    y = cy - h / 2;
-
-    x = clamp(x, 0, 1 - w);
-    y = clamp(y, 0, 1 - h);
-
-    return { x, y, w, h };
+function isTransientAiError(err: unknown): boolean {
+    const msg = err instanceof Error ? err.message : String(err);
+    return /\b(429|500|502|503|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|temporarily/i.test(msg);
 }
 
 export async function rankThumbnailCandidatesAI(params: {
@@ -73,9 +55,16 @@ export async function rankThumbnailCandidatesAI(params: {
     }
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-    const model = (process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash');
+    const model = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash';
 
     if (!candidates || candidates.length === 0) return [];
+
+    // Read true pixel dimensions of each candidate so crops are normalized accurately for portrait/landscape images
+    const dimsByIndex = new Map<number, { width: number; height: number }>();
+    for (const c of candidates) {
+        const dims = await getOrientedImageDimensions(c.filePath);
+        if (dims) dimsByIndex.set(c.index, dims);
+    }
 
     // Upload candidates as image files (reduces prompt-size vs base64).
     const uploaded: { uri: string; mimeType: string; name: string }[] = [];
@@ -96,7 +85,7 @@ export async function rankThumbnailCandidatesAI(params: {
 
     // Wait for all to become ACTIVE (Gemini file processing).
     for (const u of uploaded) {
-        let state: string = 'PROCESSING';
+        let state = 'PROCESSING';
         while (state === 'PROCESSING') {
             const f = await ai.files.get({ name: u.name });
             state = String(f.state ?? 'FAILED');
@@ -105,11 +94,18 @@ export async function rankThumbnailCandidatesAI(params: {
         }
     }
 
-    const labels = candidates.map((c) => `Image ${c.index}`).join(', ');
-    const prompt = `Je kiest de beste thumbnail/crop voor een recept.
+    const labels = candidates
+        .map((c) => {
+            const d = dimsByIndex.get(c.index);
+            return d ? `Image ${c.index} (${d.width}x${d.height})` : `Image ${c.index}`;
+        })
+        .join(', ');
+    const contextHint = [recipeTitle, recipeDescription].filter(Boolean).join(' — ');
 
-Er zijn N kandidaat-afbeeldingen: ${labels}.
-Voor elk: kies/maak een crop met een 4:3 beeldverhouding waarin het eten het best en het duidelijkst zichtbaar is.
+    const prompt = `Je kiest de beste thumbnail/crop voor een recept${contextHint ? ` (${contextHint})` : ''}.
+
+Er zijn ${candidates.length} kandidaat-afbeeldingen: ${labels}.
+Kies een 4:3 liggende uitsnede (breedte:hoogte = 4:3 in PIXELS) waarin het gerecht het best en duidelijkst zichtbaar is.
 
 Regels:
 1) Geef voorkeur aan een duidelijke weergave van het gerecht (eten dominant). Geen gezichten, geen keuken-gereedschap als hoofdonderwerp.
@@ -117,9 +113,10 @@ Regels:
 3) Vermijd blurry of bewegingsonscherpte frames.
 4) Soms is een close-up of doorsnede (cross section) beter dan het volledige gerecht.
 5) Kies voor de cover de meest aantrekkelijke compositie.
+6) Belangrijk voor staande (9:16) foto's: een 4:3 uitsnede in PIXELS gebruikt bij volle breedte (w=1.0) slechts ongeveer h=0.42 van de hoogte! Richt (x,y,w,h) precies op waar het eten staat.
 
-Output: kies precies 3 beste opties (topCandidates), elk met index en een genormaliseerd crop-rectangle (x,y,w,h) in het bereik 0..1 (x/y zijn top-left). Zorg dat crop exact 4:3 is (w/h=4/3).
-De 3 opties moeten visueel verschillend zijn. Het is toegestaan dat meerdere opties van dezelfde bronafbeelding komen, mits de crop/compositie duidelijk verschilt.`;
+Output: kies maximaal 3 beste opties (topCandidates), elk met index en een genormaliseerd crop-rectangle (x,y,w,h) in het bereik 0..1 (x/y zijn top-left).
+De opties moeten visueel verschillend zijn.`;
 
     const responseSchema = {
         type: Type.OBJECT,
@@ -134,10 +131,10 @@ De 3 opties moeten visueel verschillend zijn. Het is toegestaan dat meerdere opt
                         crop: {
                             type: Type.OBJECT,
                             properties: {
-                                x: { type: Type.NUMBER, description: 'Genormaliseerde x (top-left)' },
-                                y: { type: Type.NUMBER, description: 'Genormaliseerde y (top-left)' },
-                                w: { type: Type.NUMBER, description: 'Genormaliseerde breedte' },
-                                h: { type: Type.NUMBER, description: 'Genormaliseerde hoogte' },
+                                x: { type: Type.NUMBER, description: 'Genormaliseerde x (top-left, 0..1)' },
+                                y: { type: Type.NUMBER, description: 'Genormaliseerde y (top-left, 0..1)' },
+                                w: { type: Type.NUMBER, description: 'Genormaliseerde breedte (0..1)' },
+                                h: { type: Type.NUMBER, description: 'Genormaliseerde hoogte (0..1)' },
                             },
                             required: ['x', 'y', 'w', 'h'],
                         },
@@ -150,7 +147,6 @@ De 3 opties moeten visueel verschillend zijn. Het is toegestaan dat meerdere opt
     };
 
     const contents: any[] = [prompt];
-    // Attach each uploaded file in the same order as candidates.
     for (const u of uploaded) {
         contents.push({
             fileData: {
@@ -161,17 +157,32 @@ De 3 opties moeten visueel verschillend zijn. Het is toegestaan dat meerdere opt
     }
 
     try {
-        const response = await ai.models.generateContent({
-            model,
-            contents,
-            config: {
-                responseMimeType: 'application/json',
-                responseSchema,
-                temperature: 0.1,
-            },
-        });
+        let response: any;
+        const maxAttempts = 3;
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                response = await ai.models.generateContent({
+                    model,
+                    contents,
+                    config: {
+                        responseMimeType: 'application/json',
+                        responseSchema,
+                        temperature: 0.1,
+                    },
+                });
+                break;
+            } catch (err) {
+                if (attempt < maxAttempts && isTransientAiError(err)) {
+                    const delay = attempt * 3000;
+                    console.warn(`[thumbnail-ai] Transient error (attempt ${attempt}/${maxAttempts}), retrying in ${delay}ms...`);
+                    await new Promise((r) => setTimeout(r, delay));
+                    continue;
+                }
+                throw err;
+            }
+        }
 
-        const jsonStr = response.text;
+        const jsonStr = response?.text;
         const parsed = JSON.parse(jsonStr || '{}');
         const top: any[] = Array.isArray(parsed.topCandidates) ? parsed.topCandidates : [];
 
@@ -182,16 +193,16 @@ De 3 opties moeten visueel verschillend zijn. Het is toegestaan dat meerdere opt
             const score = Number(item.score);
             const crop = item.crop as ThumbnailCropBox;
             if (!Number.isFinite(index) || !crop) continue;
+            const dims = dimsByIndex.get(index);
             normalized.push({
                 index,
                 score: Number.isFinite(score) ? score : 0,
-                crop: enforce4x3AndClamp(crop),
+                crop: enforce4x3AndClamp(crop, dims?.width ?? 4, dims?.height ?? 3),
             });
         }
 
         return normalized;
     } finally {
-        // Best-effort cleanup.
         for (const u of uploaded) {
             if (!u.name) continue;
             try {
@@ -202,4 +213,3 @@ De 3 opties moeten visueel verschillend zijn. Het is toegestaan dat meerdere opt
         }
     }
 }
-

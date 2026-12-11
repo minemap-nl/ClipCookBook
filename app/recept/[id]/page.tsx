@@ -865,7 +865,7 @@ export default function ReceptDetail() {
                                                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
                                                         <SafeImg url={recipe.originalThumbnail} onClick={() => { setSourceImage(recipe.originalThumbnail); setEditThumbnail(recipe.originalThumbnail); }} style={{ width: '50px', height: '50px', objectFit: 'cover', borderRadius: '4px', cursor: 'pointer', border: sourceImage === recipe.originalThumbnail ? '3px solid var(--primary-color)' : '1px solid var(--border-color)' }} title={isNL ? 'Originele Omslagfoto' : 'Original Cover Photo'} />
                                                         <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)' }}>{isNL ? 'Origineel' : 'Original'}</span>
-                                                        {recipe.originalThumbnail?.includes('ai-cover-') && (
+                                                        {(recipe.originalThumbnail?.includes('ai-cover-') || recipe.originalThumbnail?.includes('cover-v2-')) && (
                                                             <span style={{ fontSize: '0.65rem', color: 'var(--primary-color)', fontWeight: 700 }}>
                                                                 {isNL ? 'AI aanbevolen' : 'AI recommended'}
                                                             </span>
@@ -877,7 +877,7 @@ export default function ReceptDetail() {
                                                 {editSuggestedThumbnails.length > 0 && editSuggestedThumbnails.map((url, idx) => (
                                                     <div key={`sug-${idx}`} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', position: 'relative' }}>
                                                         <SafeImg url={url} onClick={() => { setSourceImage(url); setEditThumbnail(url); }} style={{ width: '50px', height: '50px', objectFit: 'cover', borderRadius: '4px', cursor: 'pointer', border: sourceImage === url ? '3px solid var(--primary-color)' : '1px solid var(--border-color)' }} title={isNL ? `Suggestie ${idx + 1}` : `Suggestion ${idx + 1}`} />
-                                                        {url?.includes('ai-cover-') && (
+                                                        {(url?.includes('ai-cover-') || url?.includes('cover-v2-')) && (
                                                             <span style={{ position: 'absolute', left: '6px', top: '-4px', backgroundColor: 'rgba(0,0,0,0.65)', color: 'white', fontSize: '0.6rem', padding: '2px 6px', borderRadius: '999px', fontWeight: 700 }}>
                                                                 {isNL ? 'AI' : 'AI'}
                                                             </span>

@@ -367,6 +367,66 @@ export function getGeminiModel(): string {
     return process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash';
 }
 
+/** Optional comma-separated fallback models via GEMINI_FALLBACK_MODELS or GEMINI_FALLBACK_MODEL. */
+export function getGeminiFallbackModels(): string[] {
+    const raw = process.env.GEMINI_FALLBACK_MODELS || process.env.GEMINI_FALLBACK_MODEL || '';
+    const primary = getGeminiModel();
+    return raw
+        .split(',')
+        .map((m) => m.trim())
+        .filter((m) => m.length > 0 && m !== primary);
+}
+
+/** Detects temporary Gemini / network errors that should be retried automatically (503, 429, 5xx, timeouts). */
+export function isTransientGeminiError(err: unknown): boolean {
+    const msg = err instanceof Error ? err.message : String(err);
+    return /\b(429|500|502|503|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|temporarily|try again later|ECONNRESET|ETIMEDOUT|fetch failed|socket hang up/i.test(
+        msg
+    );
+}
+
+async function generateContentWithRetry(
+    ai: GoogleGenAI,
+    contents: any,
+    config: any,
+    context: string
+) {
+    const models = [getGeminiModel(), ...getGeminiFallbackModels()];
+    let lastError: unknown;
+
+    for (const model of models) {
+        const maxAttempts = 3;
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                return await ai.models.generateContent({
+                    model,
+                    contents,
+                    config,
+                });
+            } catch (err) {
+                lastError = err;
+                if (!isTransientGeminiError(err)) {
+                    throw err;
+                }
+                if (attempt < maxAttempts) {
+                    const jitter = Math.floor(Math.random() * 1000);
+                    const delayMs = attempt * 2500 + jitter;
+                    console.warn(
+                        `[Gemini] Transient error in ${context} (model=${model}, attempt ${attempt}/${maxAttempts}), retrying in ${delayMs}ms...`
+                    );
+                    await new Promise((r) => setTimeout(r, delayMs));
+                    continue;
+                }
+                console.warn(
+                    `[Gemini] Exhausted retries in ${context} on model=${model}; trying next fallback if available.`
+                );
+            }
+        }
+    }
+
+    throw lastError;
+}
+
 function formatAiError(context: string, e: unknown): Error {
     const raw = e instanceof Error ? e.message : String(e);
     console.error(`[ERROR] [Gemini] ${context} (model=${getGeminiModel()}):`, e);
@@ -385,19 +445,19 @@ export async function extractRecipeDataAI(text: string): Promise<ExtractedData> 
     const desc = getSchemaDescriptions();
     const responseSchema = buildResponseSchema(desc.isRecipeText, desc.portions);
     const prompt = getTextPrompt(text);
-    const model = getGeminiModel();
 
     let response;
     try {
-        response = await ai.models.generateContent({
-            model,
-            contents: prompt,
-            config: {
+        response = await generateContentWithRetry(
+            ai,
+            prompt,
+            {
                 responseMimeType: 'application/json',
                 responseSchema: responseSchema,
                 temperature: 0.1,
-            }
-        });
+            },
+            'text generateContent'
+        );
     } catch (e) {
         throw formatAiError('text generateContent', e);
     }
@@ -466,9 +526,9 @@ export async function extractRecipeDataFromVideo(videoPath: string, fallbackText
 
         const prompt = getVideoPrompt(fallbackText);
 
-        const response = await ai.models.generateContent({
-            model,
-            contents: [
+        const response = await generateContentWithRetry(
+            ai,
+            [
                 prompt,
                 {
                     fileData: {
@@ -477,12 +537,13 @@ export async function extractRecipeDataFromVideo(videoPath: string, fallbackText
                     }
                 }
             ],
-            config: {
+            {
                 responseMimeType: 'application/json',
                 responseSchema: responseSchema,
                 temperature: 0.1,
-            }
-        });
+            },
+            'video generateContent'
+        );
 
         const jsonStr = response.text;
         const parsed = JSON.parse(jsonStr || '{}');
@@ -577,15 +638,16 @@ export async function extractRecipeDataFromImages(imagePaths: string[], fallback
             throw new Error(ERR.aiFailed + ' (no active image uploads)');
         }
 
-        const response = await ai.models.generateContent({
-            model,
+        const response = await generateContentWithRetry(
+            ai,
             contents,
-            config: {
+            {
                 responseMimeType: 'application/json',
                 responseSchema: responseSchema,
                 temperature: 0.1,
-            }
-        });
+            },
+            'images generateContent'
+        );
 
         const jsonStr = response.text;
         const parsed = JSON.parse(jsonStr || '{}');

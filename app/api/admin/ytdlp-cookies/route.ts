@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { isTrustedAdminRequest } from '@/lib/request-trust';
 import { readYtdlpCookiesStatus, validateNetscapeCookies, writeYtdlpCookiesFile } from '@/lib/ytdlp-options';
 import { clearYtdlpCookiesAlertFlag } from '@/lib/ytdlp-cookies-alert';
+import { requeueAuthBlockedJobs } from '@/lib/import-processor';
 
 export async function GET(req: Request) {
     const trust = await isTrustedAdminRequest(req);
@@ -50,14 +51,27 @@ export async function POST(req: Request) {
         const { path: savedPath } = await writeYtdlpCookiesFile(cookiesText);
         await clearYtdlpCookiesAlertFlag();
 
+        // Automatically resume any imports that were waiting for fresh cookies
+        const requeuedCount = await requeueAuthBlockedJobs('cookies-updated').catch((err) => {
+            console.error('[ytdlp-cookies] Failed to requeue blocked jobs:', err);
+            return 0;
+        });
+
+        const baseMsg = 'Cookies opgeslagen. Instagram-videodownloads gebruiken deze sessie nu.';
+        const message =
+            requeuedCount > 0
+                ? `${baseMsg} ${requeuedCount} geblokkeerde ${requeuedCount === 1 ? 'import wordt' : 'imports worden'} nu automatisch opnieuw geprobeerd.`
+                : baseMsg;
+
         return NextResponse.json({
             success: true,
             path: savedPath,
             lineCount: check.lineCount,
             hasSessionId: check.hasSessionId,
             hasDsUserId: check.hasDsUserId,
+            requeuedCount,
             authVia: trust.via,
-            message: 'Cookies opgeslagen. Instagram-videodownloads gebruiken deze sessie nu.',
+            message,
         });
     } catch (e) {
         console.error('[ytdlp-cookies] upload failed:', e);

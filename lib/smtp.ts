@@ -18,7 +18,7 @@ export function getSmtpTransporter() {
         auth: process.env.SMTP_USER
             ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS || '' }
             : undefined,
-        tls: { rejectUnauthorized: false },
+        tls: { rejectUnauthorized: process.env.SMTP_IGNORE_TLS_ERRORS !== 'true' },
     });
 }
 

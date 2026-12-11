@@ -42,13 +42,27 @@ export function withYtdlpCookies<T extends Record<string, unknown>>(flags: T): T
 
 export function isYtdlpAuthError(err: unknown): boolean {
     const msg = err instanceof Error ? err.message : String(err);
-    return /empty media response|login required|cookies|authentication|rate-limit|Please log in/i.test(
+    return /empty media response|login required|cookies|authentication|rate-limit|Please log in|zonder login|Requested content is not available/i.test(
+        msg
+    );
+}
+
+export function isYtdlpTransientError(err: unknown): boolean {
+    const msg = err instanceof Error ? err.message : String(err);
+    return /timed?\s*out|ECONNRESET|EAI_AGAIN|ENOTFOUND|HTTP Error (429|500|502|503|504)|temporarily unavailable|Unable to download webpage|Connection reset|network/i.test(
         msg
     );
 }
 
 export function formatYtdlpError(err: unknown): string {
     const msg = err instanceof Error ? err.message : String(err);
+    // Avoid double-wrapping errors already formatted in Dutch by our own extract pipeline
+    if (
+        msg.startsWith('Instagram blokkeert videodownload') ||
+        msg.startsWith('Instagram geeft geen video')
+    ) {
+        return msg;
+    }
     if (isYtdlpAuthError(err)) {
         return (
             'Instagram blokkeert videodownload zonder login. ' +

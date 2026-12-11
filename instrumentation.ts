@@ -4,7 +4,6 @@ export async function register() {
     if (process.env.NEXT_RUNTIME === 'nodejs' && !cronStarted) {
         cronStarted = true;
 
-        // Dynamically import node modules so Edge runtime doesn't complain
         const fs = await import('fs/promises');
         const path = await import('path');
 
@@ -26,18 +25,30 @@ export async function register() {
                     const backupPath = path.join(backupDir, `dev-${dateStr}.sqlite`);
 
                     await fs.mkdir(backupDir, { recursive: true });
-                    await fs.copyFile(dbPath, backupPath);
+
+                    // Prefer SQLite online backup API so WAL-mode writes never corrupt snapshots
+                    try {
+                        const Database = (await import('better-sqlite3')).default;
+                        const sourceDb = new Database(dbPath, { readonly: true });
+                        try {
+                            await sourceDb.backup(backupPath);
+                        } finally {
+                            sourceDb.close();
+                        }
+                    } catch {
+                        await fs.copyFile(dbPath, backupPath);
+                    }
 
                     console.log(`[Cron] Auto backup completed successfully: ${backupPath}`);
                     await clearBackupFailureAlertFlag();
 
                     // Keep only last 7 backups to prevent unlimited disk usage
                     const files = await fs.readdir(backupDir);
-                    const sqliteFiles = files.filter(f => f.endsWith('.sqlite')).sort();
+                    const sqliteFiles = files.filter((f) => f.endsWith('.sqlite')).sort();
                     if (sqliteFiles.length > 7) {
                         const toDelete = sqliteFiles.slice(0, sqliteFiles.length - 7);
                         for (const f of toDelete) {
-                            await fs.unlink(path.join(backupDir, f)).catch(() => { });
+                            await fs.unlink(path.join(backupDir, f)).catch(() => {});
                         }
                     }
                 } catch (e) {
@@ -47,12 +58,44 @@ export async function register() {
                 }
             };
 
-            // Run every 24 hours
             setInterval(doBackup, 24 * 60 * 60 * 1000);
-            setTimeout(doBackup, 10000); // initial run after 10s
+            setTimeout(doBackup, 10_000);
         } else {
             console.log('[Cron] Auto backups are disabled. Set AUTO_BACKUP=true to enable.');
         }
+
+        // --- ONE-TIME THUMBNAIL ASPECT-RATIO REPAIR + PERSISTENT IMPORT AUTO-RETRY WORKER ---
+        const startImportQueueAndThumbnailRepair = async () => {
+            try {
+                const { repairLegacySquashedThumbnails } = await import('./lib/thumbnail-repair');
+                const repairRes = await repairLegacySquashedThumbnails();
+                if (repairRes.scanned > 0) {
+                    console.log(
+                        `[Startup] Thumbnail repair: scanned=${repairRes.scanned}, repaired=${repairRes.repaired}, skipped=${repairRes.skipped}`
+                    );
+                }
+            } catch (e) {
+                console.error('[Startup] Thumbnail repair failed:', e);
+            }
+
+            try {
+                const { promoteLegacyFailedImportsOnStartup, runImportQueueTick } = await import(
+                    './lib/import-processor'
+                );
+                await promoteLegacyFailedImportsOnStartup();
+                await runImportQueueTick();
+                setInterval(() => {
+                    void runImportQueueTick();
+                }, 60_000);
+                console.log('[Cron] Import auto-retry queue worker active (polling every 60s).');
+            } catch (e) {
+                console.error('[Startup] Import queue worker failed to initialize:', e);
+            }
+        };
+
+        setTimeout(() => {
+            void startImportQueueAndThumbnailRepair();
+        }, 15_000);
 
         const runMediaRecovery = async () => {
             if (process.env.MEDIA_RECOVERY === 'false') {
@@ -75,8 +118,6 @@ export async function register() {
         const cleanOrphanedMedia = async () => {
             try {
                 console.log('[Cron] Starting cleanup of orphaned media...');
-                // Fetch all database entries holding media file paths
-                // Dynamically import the existing Prisma instance which uses the better-sqlite3 adapter
                 const { prisma } = await import('./lib/prisma');
 
                 const recipes = await prisma.recipe.findMany({
@@ -85,8 +126,8 @@ export async function register() {
                         thumbnailPath: true,
                         originalThumbnail: true,
                         suggestedThumbnails: true,
-                        media: true
-                    }
+                        media: true,
+                    },
                 });
 
                 const activeFiles = new Set<string>();
@@ -111,8 +152,6 @@ export async function register() {
                     }
                 }
 
-                // DB stores video URLs as /api/v/<uuid> (no extension); files on disk are <uuid>.mp4.
-                // path.basename of the URL is only the uuid, so we must also treat <uuid>.mp4 as in-use.
                 const isStillReferenced = (file: string, matchStem: boolean) => {
                     if (activeFiles.has(file)) return true;
                     if (matchStem) {
@@ -124,12 +163,11 @@ export async function register() {
 
                 const dirsToClean: { dir: string; matchStem: boolean }[] = [
                     { dir: path.join(process.cwd(), 'public', 'videos'), matchStem: true },
-                    { dir: path.join(process.cwd(), 'public', 'thumbnails'), matchStem: false }
+                    { dir: path.join(process.cwd(), 'public', 'thumbnails'), matchStem: false },
                 ];
 
                 let deletedCount = 0;
                 const now = Date.now();
-                // 24 hours grace period to ensure we don't delete files currently mid-upload / draft
                 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
                 for (const { dir, matchStem } of dirsToClean) {
@@ -172,7 +210,6 @@ export async function register() {
             parseInt(process.env.MEDIA_MAINTENANCE_INITIAL_DELAY_MS || '120000', 10) || 120_000
         );
 
-        // Every 24 hours: yt-dlp media recovery, then orphan cleanup
         setInterval(mediaMaintenance, 24 * 60 * 60 * 1000);
         setTimeout(mediaMaintenance, maintenanceInitialMs);
         console.log(
@@ -192,7 +229,11 @@ export async function register() {
 
             const runNightlyUpdate = async () => {
                 try {
-                    await updateYtdlp('nightly');
+                    const result = await updateYtdlp('nightly');
+                    if (result.ok && !result.skipped && result.versionAfter && result.versionAfter !== result.versionBefore) {
+                        const { requeueAuthBlockedJobs } = await import('./lib/import-processor');
+                        await requeueAuthBlockedJobs('ytdlp-updated');
+                    }
                 } catch (e) {
                     console.error('[Cron] Nightly yt-dlp update failed:', e);
                 }
@@ -208,7 +249,6 @@ export async function register() {
             );
         };
 
-        // Startup update is opt-in (nightly is enough for extractor fixes).
         if (process.env.YT_DLP_AUTO_UPDATE_ON_STARTUP === 'true') {
             setTimeout(async () => {
                 try {
