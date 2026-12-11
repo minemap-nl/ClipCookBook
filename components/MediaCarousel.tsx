@@ -74,6 +74,7 @@ export default function MediaCarousel({ media, title }: MediaCarouselProps) {
                     borderRadius: 'var(--border-radius)',
                     overflow: 'hidden',
                     boxShadow: 'var(--shadow-sm)',
+                    border: '1px solid var(--border-color)',
                     position: 'relative',
                 }}
             >

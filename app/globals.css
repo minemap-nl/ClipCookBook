@@ -468,6 +468,17 @@ label {
     display: flex;
     flex-direction: column;
     background-color: var(--bg-secondary);
+    outline: none;
+}
+
+.ccb-video-player:focus {
+    outline: none;
+}
+
+.ccb-video-player:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: -2px;
+    border-radius: var(--border-radius);
 }
 
 .ccb-video-stage {
@@ -479,6 +490,95 @@ label {
     background-color: var(--bg-secondary);
     cursor: pointer;
     user-select: none;
+    -webkit-user-select: none;
+    touch-action: manipulation;
+    overflow: hidden;
+}
+
+.ccb-video-seek-badge {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 6;
+    pointer-events: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 16px;
+    border-radius: 999px;
+    background: rgba(20, 20, 24, 0.72);
+    color: #ffffff;
+    font-size: 0.95rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+    animation: ccbFadePop 0.2s ease-out;
+}
+
+.ccb-video-seek-badge-left {
+    left: 16%;
+}
+
+.ccb-video-seek-badge-right {
+    right: 16%;
+}
+
+.ccb-video-hold-badge {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 6;
+    pointer-events: none;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: rgba(20, 20, 24, 0.75);
+    color: #ffffff;
+    font-size: 0.82rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    backdrop-filter: blur(8px);
+}
+
+@keyframes ccbFadePop {
+    from {
+        opacity: 0;
+        transform: translateY(-50%) scale(0.88);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(-50%) scale(1);
+    }
+}
+
+@media (max-width: 600px) {
+    .ccb-video-dock {
+        padding: 6px 10px 10px;
+    }
+
+    .ccb-video-btn {
+        width: 34px;
+        height: 34px;
+    }
+
+    .ccb-video-speed-btn {
+        height: 34px;
+        padding: 0 8px;
+        font-size: 0.76rem;
+    }
+
+    .ccb-video-time {
+        font-size: 0.76rem;
+    }
+
+    .ccb-video-seek-badge-left {
+        left: 10%;
+    }
+
+    .ccb-video-seek-badge-right {
+        right: 10%;
+    }
 }
 
 .ccb-video-element {

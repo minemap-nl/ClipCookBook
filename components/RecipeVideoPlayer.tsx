@@ -27,6 +27,10 @@ interface RecipeVideoPlayerProps {
 }
 
 const SPEED_OPTIONS = [1, 1.25, 1.5, 0.75] as const;
+const DOUBLE_TAP_WINDOW_MS = 260;
+const MULTI_TAP_CHAIN_MS = 650;
+const HOLD_FOR_2X_MS = 380;
+const MOVE_CANCEL_PX = 12;
 
 function formatClock(seconds: number): string {
     if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
@@ -46,6 +50,7 @@ export default function RecipeVideoPlayer({
     const { isNL } = useI18n();
     const sliderId = useId();
     const containerRef = useRef<HTMLDivElement | null>(null);
+    const stageRef = useRef<HTMLDivElement | null>(null);
     const innerVideoRef = useRef<HTMLVideoElement | null>(null);
 
     const [isPlaying, setIsPlaying] = useState(false);
@@ -54,6 +59,23 @@ export default function RecipeVideoPlayer({
     const [isMuted, setIsMuted] = useState(false);
     const [speedIdx, setSpeedIdx] = useState(0);
     const [isFullscreen, setIsFullscreen] = useState(false);
+
+    // Gesture feedback UI state
+    const [seekOverlay, setSeekOverlay] = useState<{ side: 'left' | 'right'; seconds: number; key: number } | null>(
+        null
+    );
+    const [isHolding2x, setIsHolding2x] = useState(false);
+
+    // Gesture tracking refs (never read during render)
+    const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const seekOverlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const lastTapSideRef = useRef<'left' | 'right' | null>(null);
+    const lastTapAtRef = useRef(0);
+    const accumulatedSkipRef = useRef(0);
+    const pointerDownRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+    const holdActiveRef = useRef(false);
+    const preHoldRateRef = useRef<number>(1);
 
     const setRefs = useCallback(
         (el: HTMLVideoElement | null) => {
@@ -68,7 +90,12 @@ export default function RecipeVideoPlayer({
             setIsFullscreen(Boolean(document.fullscreenElement && document.fullscreenElement === containerRef.current));
         };
         document.addEventListener('fullscreenchange', onFsChange);
-        return () => document.removeEventListener('fullscreenchange', onFsChange);
+        return () => {
+            document.removeEventListener('fullscreenchange', onFsChange);
+            if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
+            if (seekOverlayTimerRef.current) clearTimeout(seekOverlayTimerRef.current);
+            if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+        };
     }, []);
 
     const togglePlay = useCallback(() => {
@@ -81,15 +108,137 @@ export default function RecipeVideoPlayer({
         }
     }, []);
 
-    const skipBy = useCallback((deltaSeconds: number) => {
-        const v = innerVideoRef.current;
-        if (!v) return;
-        const maxDur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
-        const next = Math.max(0, Math.min(maxDur || Infinity, v.currentTime + deltaSeconds));
-        v.currentTime = next;
-        setCurrentTime(next);
-        onTimeUpdate?.(next);
-    }, [onTimeUpdate]);
+    const skipBy = useCallback(
+        (deltaSeconds: number) => {
+            const v = innerVideoRef.current;
+            if (!v) return;
+            const maxDur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+            const next = Math.max(0, Math.min(maxDur || Infinity, v.currentTime + deltaSeconds));
+            v.currentTime = next;
+            setCurrentTime(next);
+            onTimeUpdate?.(next);
+        },
+        [onTimeUpdate]
+    );
+
+    const showSeekFeedback = useCallback((side: 'left' | 'right', totalSeconds: number) => {
+        setSeekOverlay({ side, seconds: totalSeconds, key: Date.now() });
+        if (seekOverlayTimerRef.current) clearTimeout(seekOverlayTimerRef.current);
+        seekOverlayTimerRef.current = setTimeout(() => {
+            setSeekOverlay(null);
+            accumulatedSkipRef.current = 0;
+            lastTapSideRef.current = null;
+        }, 750);
+    }, []);
+
+    const endHold2x = useCallback(() => {
+        if (holdTimerRef.current) {
+            clearTimeout(holdTimerRef.current);
+            holdTimerRef.current = null;
+        }
+        if (holdActiveRef.current) {
+            holdActiveRef.current = false;
+            setIsHolding2x(false);
+            const v = innerVideoRef.current;
+            if (v) {
+                v.playbackRate = preHoldRateRef.current;
+            }
+        }
+    }, []);
+
+    const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        pointerDownRef.current = { x: e.clientX, y: e.clientY, moved: false };
+
+        if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+        holdTimerRef.current = setTimeout(() => {
+            const v = innerVideoRef.current;
+            if (!v || v.paused || v.ended) return;
+            if (pointerDownRef.current?.moved) return;
+            preHoldRateRef.current = v.playbackRate;
+            v.playbackRate = 2;
+            holdActiveRef.current = true;
+            setIsHolding2x(true);
+        }, HOLD_FOR_2X_MS);
+    };
+
+    const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+        const down = pointerDownRef.current;
+        if (!down) return;
+        if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > MOVE_CANCEL_PX) {
+            down.moved = true;
+            if (holdTimerRef.current) {
+                clearTimeout(holdTimerRef.current);
+                holdTimerRef.current = null;
+            }
+        }
+    };
+
+    const handleStagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        const down = pointerDownRef.current;
+        pointerDownRef.current = null;
+
+        if (holdActiveRef.current) {
+            endHold2x();
+            return;
+        }
+        if (holdTimerRef.current) {
+            clearTimeout(holdTimerRef.current);
+            holdTimerRef.current = null;
+        }
+        if (down?.moved) return;
+
+        const stage = stageRef.current;
+        if (!stage) {
+            togglePlay();
+            return;
+        }
+
+        const rect = stage.getBoundingClientRect();
+        const ratio = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+        const zone: 'left' | 'center' | 'right' = ratio < 0.34 ? 'left' : ratio > 0.66 ? 'right' : 'center';
+
+        if (zone === 'center') {
+            if (singleTapTimerRef.current) {
+                clearTimeout(singleTapTimerRef.current);
+                singleTapTimerRef.current = null;
+            }
+            lastTapSideRef.current = null;
+            accumulatedSkipRef.current = 0;
+            togglePlay();
+            return;
+        }
+
+        const now = Date.now();
+        const isChainedTap =
+            lastTapSideRef.current === zone &&
+            now - lastTapAtRef.current <= (accumulatedSkipRef.current > 0 ? MULTI_TAP_CHAIN_MS : DOUBLE_TAP_WINDOW_MS);
+
+        if (isChainedTap) {
+            if (singleTapTimerRef.current) {
+                clearTimeout(singleTapTimerRef.current);
+                singleTapTimerRef.current = null;
+            }
+            accumulatedSkipRef.current += 5;
+            lastTapAtRef.current = now;
+            skipBy(zone === 'left' ? -5 : 5);
+            showSeekFeedback(zone, accumulatedSkipRef.current);
+            return;
+        }
+
+        // First tap on left/right side: wait briefly to distinguish from double-tap seek
+        lastTapSideRef.current = zone;
+        lastTapAtRef.current = now;
+        accumulatedSkipRef.current = 0;
+        if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = setTimeout(() => {
+            singleTapTimerRef.current = null;
+            if (accumulatedSkipRef.current === 0) {
+                togglePlay();
+            }
+        }, DOUBLE_TAP_WINDOW_MS);
+    };
 
     const toggleMute = useCallback(() => {
         const v = innerVideoRef.current;
@@ -134,7 +283,6 @@ export default function RecipeVideoPlayer({
     };
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-        // Don't hijack arrow keys when the native range slider itself has focus
         if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
         if (e.key === ' ' || e.key.toLowerCase() === 'k') {
             e.preventDefault();
@@ -142,9 +290,11 @@ export default function RecipeVideoPlayer({
         } else if (e.key === 'ArrowLeft') {
             e.preventDefault();
             skipBy(-5);
+            showSeekFeedback('left', 5);
         } else if (e.key === 'ArrowRight') {
             e.preventDefault();
             skipBy(5);
+            showSeekFeedback('right', 5);
         } else if (e.key.toLowerCase() === 'm') {
             e.preventDefault();
             toggleMute();
@@ -166,7 +316,18 @@ export default function RecipeVideoPlayer({
             onClick={(e) => e.stopPropagation()}
             aria-label={isNL ? 'Receptvideo speler' : 'Recipe video player'}
         >
-            <div className="ccb-video-stage" onClick={togglePlay}>
+            <div
+                ref={stageRef}
+                className="ccb-video-stage"
+                onPointerDown={handleStagePointerDown}
+                onPointerMove={handleStagePointerMove}
+                onPointerUp={handleStagePointerUp}
+                onPointerCancel={endHold2x}
+                onPointerLeave={endHold2x}
+                onContextMenu={(e) => {
+                    if (holdActiveRef.current) e.preventDefault();
+                }}
+            >
                 <SafeVideo
                     ref={setRefs}
                     url={src}
@@ -200,16 +361,40 @@ export default function RecipeVideoPlayer({
                         setIsPlaying(true);
                         onPlay?.();
                     }}
-                    onPause={() => setIsPlaying(false)}
-                    onEnded={() => setIsPlaying(false)}
+                    onPause={() => {
+                        setIsPlaying(false);
+                        endHold2x();
+                    }}
+                    onEnded={() => {
+                        setIsPlaying(false);
+                        endHold2x();
+                    }}
                     onVolumeChange={(e) => setIsMuted(e.currentTarget.muted)}
                 />
 
-                {!isPlaying && (
+                {!isPlaying && !seekOverlay && (
                     <div className="ccb-video-play-overlay" aria-hidden>
                         <span className="ccb-video-play-pill">
                             <IconPlay size={26} />
                         </span>
+                    </div>
+                )}
+
+                {isHolding2x && (
+                    <div className="ccb-video-hold-badge" aria-live="polite">
+                        2× ▸▸
+                    </div>
+                )}
+
+                {seekOverlay && (
+                    <div
+                        key={seekOverlay.key}
+                        className={`ccb-video-seek-badge ${
+                            seekOverlay.side === 'left' ? 'ccb-video-seek-badge-left' : 'ccb-video-seek-badge-right'
+                        }`}
+                        aria-live="polite"
+                    >
+                        {seekOverlay.side === 'left' ? `« −${seekOverlay.seconds}s` : `+${seekOverlay.seconds}s »`}
                     </div>
                 )}
             </div>
@@ -253,9 +438,12 @@ export default function RecipeVideoPlayer({
                         <button
                             type="button"
                             className="ccb-video-btn"
-                            onClick={() => skipBy(-5)}
+                            onClick={() => {
+                                skipBy(-5);
+                                showSeekFeedback('left', 5);
+                            }}
                             aria-label={isNL ? '5 seconden terug' : 'Rewind 5 seconds'}
-                            title={isNL ? '5 sec terug' : 'Back 5s'}
+                            title={isNL ? '5 sec terug (of 2× links tikken)' : 'Back 5s (or double-tap left)'}
                         >
                             <IconRewind5 size={18} />
                         </button>
@@ -263,9 +451,12 @@ export default function RecipeVideoPlayer({
                         <button
                             type="button"
                             className="ccb-video-btn"
-                            onClick={() => skipBy(5)}
+                            onClick={() => {
+                                skipBy(5);
+                                showSeekFeedback('right', 5);
+                            }}
                             aria-label={isNL ? '5 seconden vooruit' : 'Forward 5 seconds'}
-                            title={isNL ? '5 sec vooruit' : 'Forward 5s'}
+                            title={isNL ? '5 sec vooruit (of 2× rechts tikken)' : 'Forward 5s (or double-tap right)'}
                         >
                             <IconForward5 size={18} />
                         </button>
@@ -285,7 +476,7 @@ export default function RecipeVideoPlayer({
                                     ? `Afspeelsnelheid ${speedLabel}`
                                     : `Playback speed ${speedLabel}`
                             }
-                            title={isNL ? 'Afspeelsnelheid wijzigen' : 'Change playback speed'}
+                            title={isNL ? 'Afspeelsnelheid wijzigen (of houd video ingedrukt voor 2×)' : 'Change playback speed (or press & hold video for 2×)'}
                         >
                             {speedLabel}
                         </button>
