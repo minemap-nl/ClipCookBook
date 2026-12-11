@@ -1,6 +1,10 @@
-import ffmpeg from 'fluent-ffmpeg';
-import path from 'path';
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
 import sharp from 'sharp';
+
+const execFileAsync = promisify(execFile);
 
 export interface NormalizedCoverCrop {
     // Normalized top-left + size in original image space (0..1)
@@ -59,7 +63,6 @@ export function computePixel4x3Crop(
 
     const currentAspect = reqW / reqH;
     if (currentAspect > COVER_ASPECT) {
-        // Requested box is wider than 4:3 -> expand height to preserve width if room allows, otherwise shrink width
         const expandedH = reqW / COVER_ASPECT;
         if (expandedH <= safeIh) {
             reqH = expandedH;
@@ -68,7 +71,6 @@ export function computePixel4x3Crop(
             reqW = reqH * COVER_ASPECT;
         }
     } else if (currentAspect < COVER_ASPECT) {
-        // Requested box is taller than 4:3 (common on 9:16 portrait reels) -> expand width if room allows, otherwise shrink height
         const expandedW = reqH * COVER_ASPECT;
         if (expandedW <= safeIw) {
             reqW = expandedW;
@@ -78,7 +80,6 @@ export function computePixel4x3Crop(
         }
     }
 
-    // Final safety fit inside image bounds while preserving exact 4:3 aspect ratio
     if (reqW > safeIw) {
         reqW = safeIw;
         reqH = reqW / COVER_ASPECT;
@@ -97,6 +98,58 @@ export function computePixel4x3Crop(
     return { left, top, width, height };
 }
 
+/** Parses percentage ('50%'), numeric seconds ('12.5'), or 'HH:MM:SS' timestamp into seconds. */
+export function parseTimestampToSeconds(ts: string, durationSec: number | null): number {
+    const trimmed = ts.trim();
+    if (trimmed.endsWith('%')) {
+        const pct = parseFloat(trimmed.slice(0, -1));
+        if (!Number.isFinite(pct) || !durationSec || durationSec <= 0) return 0;
+        const clampedPct = Math.max(0, Math.min(100, pct));
+        const raw = (durationSec * clampedPct) / 100;
+        // Stay slightly before EOF so ffmpeg always decodes a frame
+        return Math.max(0, Math.min(Math.max(0, durationSec - 0.1), Number(raw.toFixed(3))));
+    }
+    if (trimmed.includes(':')) {
+        const parts = trimmed.split(':').map(Number);
+        if (parts.every((n) => Number.isFinite(n))) {
+            if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+            if (parts.length === 2) return parts[0] * 60 + parts[1];
+        }
+    }
+    const sec = parseFloat(trimmed);
+    return Number.isFinite(sec) && sec >= 0 ? sec : 0;
+}
+
+/** Parses height string like '?x720' into an aspect-preserving ffmpeg scale filter. */
+export function buildHeightScaleFilter(heightSize: string): string {
+    const match = /x(\d+)$/i.exec(heightSize.trim());
+    const height = match ? Math.max(64, Math.min(2160, parseInt(match[1], 10))) : 720;
+    return `scale=-2:${height}`;
+}
+
+/** Probes media duration in seconds using ffprobe (no shell interpolation). */
+export async function probeVideoDuration(videoPath: string): Promise<number | null> {
+    try {
+        const { stdout } = await execFileAsync(
+            'ffprobe',
+            [
+                '-v',
+                'error',
+                '-show_entries',
+                'format=duration',
+                '-of',
+                'default=noprint_wrappers=1:nokey=1',
+                videoPath,
+            ],
+            { timeout: 15_000 }
+        );
+        const val = parseFloat(stdout.trim());
+        return Number.isFinite(val) && val > 0 ? val : null;
+    } catch {
+        return null;
+    }
+}
+
 /** Reads post-EXIF-rotation pixel dimensions of an image file. */
 export async function getOrientedImageDimensions(
     imagePath: string
@@ -104,7 +157,6 @@ export async function getOrientedImageDimensions(
     try {
         const meta = await sharp(imagePath).metadata();
         if (!meta.width || !meta.height) return null;
-        // EXIF orientations 5..8 rotate 90°/270°, swapping width and height
         const swapped = meta.orientation != null && meta.orientation >= 5 && meta.orientation <= 8;
         return swapped
             ? { width: meta.height, height: meta.width }
@@ -120,42 +172,60 @@ export const extractFrames = async (
     baseThumbnailName: string,
     options?: Partial<ExtractFramesOptions>
 ): Promise<ThumbnailCandidate[]> => {
-    return new Promise((resolve) => {
-        const absoluteOutputDir = path.join(process.cwd(), outputDir);
-        const generatedFiles: string[] = [];
+    const absoluteOutputDir = path.join(process.cwd(), outputDir);
+    if (!fs.existsSync(absoluteOutputDir)) {
+        fs.mkdirSync(absoluteOutputDir, { recursive: true });
+    }
 
-        const timestamps = options?.timestamps ?? ['3%', '10%', '97%'];
-        const heightSize = options?.heightSize ?? '?x720';
+    const timestamps = options?.timestamps ?? ['3%', '10%', '97%'];
+    const scaleFilter = buildHeightScaleFilter(options?.heightSize ?? '?x720');
+    const duration = await probeVideoDuration(videoPath);
 
-        ffmpeg(videoPath)
-            .on('end', () => {
-                const candidates: ThumbnailCandidate[] = generatedFiles.map((file, i) => {
-                    const filePath = path.join(absoluteOutputDir, file);
-                    const timestamp = timestamps[i] ?? String(i);
-                    return {
-                        index: i,
-                        timestamp,
-                        fileName: file,
-                        filePath,
-                        url: `/api/thumbnail/${file}`,
-                    };
+    const candidates: ThumbnailCandidate[] = [];
+
+    for (let i = 0; i < timestamps.length; i++) {
+        const timestamp = timestamps[i];
+        const sec = parseTimestampToSeconds(timestamp, duration);
+        const fileName = `${baseThumbnailName}-${i + 1}.jpg`;
+        const filePath = path.join(absoluteOutputDir, fileName);
+
+        try {
+            await execFileAsync(
+                'ffmpeg',
+                [
+                    '-hide_banner',
+                    '-loglevel',
+                    'error',
+                    '-ss',
+                    String(sec),
+                    '-i',
+                    videoPath,
+                    '-frames:v',
+                    '1',
+                    '-vf',
+                    scaleFilter,
+                    '-q:v',
+                    '2',
+                    '-y',
+                    filePath,
+                ],
+                { timeout: 30_000 }
+            );
+            if (fs.existsSync(filePath) && fs.statSync(filePath).size > 0) {
+                candidates.push({
+                    index: i,
+                    timestamp,
+                    fileName,
+                    filePath,
+                    url: `/api/thumbnail/${fileName}`,
                 });
-                resolve(candidates);
-            })
-            .on('error', (err) => {
-                console.error('Error generating thumbnails:', err);
-                resolve([]);
-            })
-            .on('filenames', (filenames) => {
-                generatedFiles.push(...filenames);
-            })
-            .screenshots({
-                timestamps,
-                folder: absoluteOutputDir,
-                filename: `${baseThumbnailName}-%i.jpg`,
-                size: heightSize,
-            });
-    });
+            }
+        } catch (err) {
+            console.error(`[ffmpeg] Failed extracting frame at ${timestamp}:`, err);
+        }
+    }
+
+    return candidates;
 };
 
 async function cropImageToCoverWithSharp(
@@ -163,7 +233,6 @@ async function cropImageToCoverWithSharp(
     outputImagePath: string,
     crop: NormalizedCoverCrop
 ): Promise<void> {
-    // Auto-rotate EXIF first so extract coordinates match visual orientation
     const { data, info } = await sharp(inputImagePath)
         .rotate()
         .toBuffer({ resolveWithObject: true });
@@ -183,25 +252,33 @@ async function cropImageToCoverWithFfmpeg(
     crop: NormalizedCoverCrop
 ): Promise<void> {
     const dims = await getOrientedImageDimensions(inputImagePath);
-    let filter: string;
+    const filter = dims
+        ? (() => {
+              const rect = computePixel4x3Crop(dims.width, dims.height, crop);
+              return `crop=${rect.width}:${rect.height}:${rect.left}:${rect.top},scale=${COVER_WIDTH}:${COVER_HEIGHT}:force_original_aspect_ratio=increase,crop=${COVER_WIDTH}:${COVER_HEIGHT}`;
+          })()
+        : `scale=${COVER_WIDTH}:${COVER_HEIGHT}:force_original_aspect_ratio=increase,crop=${COVER_WIDTH}:${COVER_HEIGHT}`;
 
-    if (dims) {
-        const rect = computePixel4x3Crop(dims.width, dims.height, crop);
-        filter = `crop=${rect.width}:${rect.height}:${rect.left}:${rect.top},scale=${COVER_WIDTH}:${COVER_HEIGHT}:force_original_aspect_ratio=increase,crop=${COVER_WIDTH}:${COVER_HEIGHT}`;
-    } else {
-        // Fallback that NEVER stretches: force_original_aspect_ratio=increase + center crop
-        filter = `scale=${COVER_WIDTH}:${COVER_HEIGHT}:force_original_aspect_ratio=increase,crop=${COVER_WIDTH}:${COVER_HEIGHT}`;
-    }
-
-    await new Promise<void>((resolve, reject) => {
-        ffmpeg(inputImagePath)
-            .noAudio()
-            .videoFilters(filter)
-            .outputOptions(['-frames:v 1', '-q:v 2', '-y'])
-            .on('end', () => resolve())
-            .on('error', (err) => reject(err))
-            .save(outputImagePath);
-    });
+    await execFileAsync(
+        'ffmpeg',
+        [
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-i',
+            inputImagePath,
+            '-an',
+            '-vf',
+            filter,
+            '-frames:v',
+            '1',
+            '-q:v',
+            '2',
+            '-y',
+            outputImagePath,
+        ],
+        { timeout: 30_000 }
+    );
 }
 
 export const cropImageToCover = async (
@@ -236,16 +313,25 @@ export const createSmartCoverFromImage = async (
             .toFile(outputImagePath);
     } catch (sharpErr) {
         console.warn('[createSmartCoverFromImage] sharp failed, trying ffmpeg:', sharpErr);
-        await new Promise<void>((resolve, reject) => {
-            ffmpeg(inputImagePath)
-                .noAudio()
-                .videoFilters(
-                    `scale=${COVER_WIDTH}:${COVER_HEIGHT}:force_original_aspect_ratio=increase,crop=${COVER_WIDTH}:${COVER_HEIGHT}`
-                )
-                .outputOptions(['-frames:v 1', '-q:v 2', '-y'])
-                .on('end', () => resolve())
-                .on('error', (err) => reject(err))
-                .save(outputImagePath);
-        });
+        await execFileAsync(
+            'ffmpeg',
+            [
+                '-hide_banner',
+                '-loglevel',
+                'error',
+                '-i',
+                inputImagePath,
+                '-an',
+                '-vf',
+                `scale=${COVER_WIDTH}:${COVER_HEIGHT}:force_original_aspect_ratio=increase,crop=${COVER_WIDTH}:${COVER_HEIGHT}`,
+                '-frames:v',
+                '1',
+                '-q:v',
+                '2',
+                '-y',
+                outputImagePath,
+            ],
+            { timeout: 30_000 }
+        );
     }
 };

@@ -3,7 +3,13 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import sharp from 'sharp';
-import { computePixel4x3Crop, createSmartCoverFromImage, cropImageToCover } from './ffmpeg';
+import {
+    buildHeightScaleFilter,
+    computePixel4x3Crop,
+    createSmartCoverFromImage,
+    cropImageToCover,
+    parseTimestampToSeconds,
+} from './ffmpeg';
 import { enforce4x3AndClamp } from './thumbnail-ai';
 
 describe('computePixel4x3Crop', () => {
@@ -62,5 +68,20 @@ describe('computePixel4x3Crop', () => {
         } finally {
             fs.rmSync(tmpDir, { recursive: true, force: true });
         }
+    });
+
+    test('parseTimestampToSeconds handles percentages, clock strings, and raw seconds', () => {
+        expect(parseTimestampToSeconds('50%', 60)).toBe(30);
+        expect(parseTimestampToSeconds('100%', 60)).toBe(59.9);
+        expect(parseTimestampToSeconds('01:30', 120)).toBe(90);
+        expect(parseTimestampToSeconds('00:01:05', 120)).toBe(65);
+        expect(parseTimestampToSeconds('12.5', 120)).toBe(12.5);
+        expect(parseTimestampToSeconds('50%', null)).toBe(0);
+    });
+
+    test('buildHeightScaleFilter creates aspect-preserving scale filter', () => {
+        expect(buildHeightScaleFilter('?x720')).toBe('scale=-2:720');
+        expect(buildHeightScaleFilter('?x480')).toBe('scale=-2:480');
+        expect(buildHeightScaleFilter('invalid')).toBe('scale=-2:720');
     });
 });
