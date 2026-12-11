@@ -1,4 +1,25 @@
+function isMissingTableError(e: unknown): boolean {
+    if (!e || typeof e !== 'object') return false;
+    const code = (e as { code?: unknown }).code;
+    const msg = e instanceof Error ? e.message : String(e);
+    return code === 'P2021' || /table .* does not exist/i.test(msg);
+}
+
 let cronStarted = false;
+let warnedMissingTables = false;
+
+function logDbStartupError(label: string, e: unknown) {
+    if (isMissingTableError(e)) {
+        if (!warnedMissingTables) {
+            warnedMissingTables = true;
+            console.warn(
+                '[Startup] Database tables do not exist yet — run "bunx prisma db push" to initialize the SQLite database.'
+            );
+        }
+        return;
+    }
+    console.error(label, e);
+}
 
 export async function register() {
     if (process.env.NEXT_RUNTIME === 'nodejs' && !cronStarted) {
@@ -75,7 +96,7 @@ export async function register() {
                     );
                 }
             } catch (e) {
-                console.error('[Startup] Thumbnail repair failed:', e);
+                logDbStartupError('[Startup] Thumbnail repair failed:', e);
             }
 
             try {
@@ -89,7 +110,7 @@ export async function register() {
                 }, 60_000);
                 console.log('[Cron] Import auto-retry queue worker active (polling every 60s).');
             } catch (e) {
-                console.error('[Startup] Import queue worker failed to initialize:', e);
+                logDbStartupError('[Startup] Import queue worker failed to initialize:', e);
             }
         };
 
@@ -110,7 +131,7 @@ export async function register() {
                 );
                 await maybeSendMissingMediaAlert(r);
             } catch (e) {
-                console.error('[Cron] Media recovery failed:', e);
+                logDbStartupError('[Cron] Media recovery failed:', e);
             }
         };
 
@@ -196,7 +217,7 @@ export async function register() {
 
                 console.log(`[Cron] Cleanup done. Deleted ${deletedCount} orphaned files.`);
             } catch (e) {
-                console.error(`[Cron] Clean orphaned media failed:`, e);
+                logDbStartupError('[Cron] Clean orphaned media failed:', e);
             }
         };
 

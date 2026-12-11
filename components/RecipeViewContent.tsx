@@ -4,6 +4,7 @@ import React from 'react';
 import { buildTimerRegex, parseTimeToMs } from '@/lib/timerParser';
 import { formatScaledAmount } from '@/lib/recipe-helpers';
 import { formatTimeRemaining } from '@/components/TimerBar';
+import { IconClock } from '@/components/ui-icons';
 import type { RecipeIngredient, RecipeStep } from '@/types/recipe';
 
 interface RecipeViewContentProps {
@@ -63,7 +64,9 @@ export default function RecipeViewContent({
                             <span
                                 key={i}
                                 style={{
-                                    display: 'inline-block',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
                                     backgroundColor: 'rgba(255, 90, 95, 0.12)',
                                     border: '1px solid var(--primary-color)',
                                     color: 'var(--primary-color)',
@@ -72,9 +75,10 @@ export default function RecipeViewContent({
                                     margin: '0 4px',
                                     fontSize: '0.95em',
                                     fontWeight: 'bold',
+                                    verticalAlign: 'baseline',
                                 }}
                             >
-                                ⏳{' '}
+                                <IconClock size={14} />{' '}
                                 <span
                                     style={{
                                         fontWeight: 'bold',
@@ -119,6 +123,9 @@ export default function RecipeViewContent({
                                 onStartTimer(timerId, ms);
                             }}
                             style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
                                 background: 'var(--bg-secondary)',
                                 border: '1px solid var(--secondary-color)',
                                 color: 'var(--text-primary)',
@@ -129,9 +136,10 @@ export default function RecipeViewContent({
                                 fontSize: '0.95em',
                                 fontWeight: '600',
                                 transition: 'var(--transition)',
+                                verticalAlign: 'baseline',
                             }}
                         >
-                            ⏱️ {part}
+                            <IconClock size={14} /> {part}
                         </button>
                     );
                 })}

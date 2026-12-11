@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useI18n } from '@/lib/i18n';
 import CoverPhotoSelector from '@/components/CoverPhotoSelector';
 import { SafeImg } from '@/components/SafeMedia';
+import { IconCheck, IconRefresh, IconUpload, IconX } from '@/components/ui-icons';
 import type { ImportJobItem } from '@/types/recipe';
 
 interface ManualIngredient {
@@ -424,7 +425,7 @@ export default function Toevoegen() {
                                 </label>
                             </div>
                             <button type="submit" className="btn" disabled={loading} style={{ width: '100%', padding: '16px', fontSize: '1.1rem' }}>
-                                {loading ? <span className="spinner" style={{ display: 'inline-block', margin: '0 auto', borderTopColor: 'white' }}></span> : (isNL ? 'Genereer Recept ✨' : 'Generate Recipe ✨')}
+                                {loading ? <span className="spinner" style={{ display: 'inline-block', margin: '0 auto', borderTopColor: 'white' }}></span> : (isNL ? 'Genereer Recept' : 'Generate Recipe')}
                             </button>
                         </form>
 
@@ -482,11 +483,11 @@ export default function Toevoegen() {
                                                             {job.status === 'PROCESSING' || job.status === 'PENDING' ? (
                                                                 <span className="spinner" style={{ width: '12px', height: '12px', borderWidth: '2px', borderTopColor: 'var(--primary-color)', flexShrink: 0 }}></span>
                                                             ) : isCompleted ? (
-                                                                <span style={{ color: '#2E7D32', fontWeight: 'bold' }}>✓</span>
+                                                                <IconCheck size={16} style={{ color: '#2E7D32', flexShrink: 0 }} />
                                                             ) : isRetryScheduled ? (
-                                                                <span style={{ color: '#B45309', fontWeight: 'bold' }}>↻</span>
+                                                                <IconRefresh size={15} style={{ color: '#B45309', flexShrink: 0 }} />
                                                             ) : (
-                                                                <span style={{ color: '#C62828', fontWeight: 'bold' }}>✕</span>
+                                                                <IconX size={16} style={{ color: '#C62828', flexShrink: 0 }} />
                                                             )}
                                                             <span style={{
                                                                 fontWeight: '500',
@@ -578,7 +579,7 @@ export default function Toevoegen() {
                                         style={{ position: 'absolute', left: 0, top: 0, opacity: 0, cursor: 'pointer', height: '100%', width: '100%', zIndex: 10 }}
                                     />
                                     <div style={{ ...inputStyle, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)', cursor: 'pointer', border: '2px dashed var(--primary-color)', transition: 'var(--transition)', width: '100%' }}>
-                                        <span style={{ fontSize: '2rem' }}>📸</span>
+                                        <IconUpload size={28} style={{ color: 'var(--primary-color)' }} />
                                         <span style={{ fontWeight: '500', textAlign: 'center' }}>{isNL ? "Klik hier of sleep foto's hierheen" : 'Click here or drag photos here'}</span>
                                     </div>
                                 </div>
@@ -605,7 +606,7 @@ export default function Toevoegen() {
                             )}
 
                             <button type="submit" className="btn" disabled={loading || photos.length === 0} style={{ width: '100%', padding: '16px', fontSize: '1.1rem' }}>
-                                {loading ? <span className="spinner" style={{ display: 'inline-block', margin: '0 auto', borderTopColor: 'white' }}></span> : (isNL ? 'Genereer Recept ✨' : 'Generate Recipe ✨')}
+                                {loading ? <span className="spinner" style={{ display: 'inline-block', margin: '0 auto', borderTopColor: 'white' }}></span> : (isNL ? 'Genereer Recept' : 'Generate Recipe')}
                             </button>
                         </form>
                     </div>
@@ -682,7 +683,11 @@ export default function Toevoegen() {
                                         }}
                                         style={{ position: 'absolute', left: 0, top: 0, opacity: 0, cursor: 'pointer', height: '100%', width: '100%' }} />
                                     <div style={{ ...inputStyle, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)', cursor: 'pointer', border: mediaFiles.length > 0 ? '2px solid var(--primary-color)' : '2px dashed var(--border-color)', transition: 'var(--transition)' }}>
-                                        <span style={{ fontSize: '1.2rem' }}>{mediaFiles.length > 0 ? '✅' : '📁'}</span>
+                                        {mediaFiles.length > 0 ? (
+                                            <IconCheck size={18} style={{ color: 'var(--primary-color)' }} />
+                                        ) : (
+                                            <IconUpload size={18} style={{ color: 'var(--text-secondary)' }} />
+                                        )}
                                         <span style={{ fontWeight: '500' }}>{mediaFiles.length > 0 ? (isNL ? `${mediaFiles.length} bestand(en) geselecteerd` : `${mediaFiles.length} file(s) selected`) : (isNL ? "Klik hier om foto's en video's te selecteren..." : 'Click here to select photos and videos...')}</span>
                                     </div>
                                 </div>
@@ -768,7 +773,7 @@ export default function Toevoegen() {
 
                         <div style={{ marginTop: '40px', textAlign: 'right' }}>
                             <button type="submit" className="btn" disabled={loading} style={{ padding: '16px 30px', fontSize: '1.1rem' }}>
-                                {loading ? <span className="spinner" style={{ display: 'inline-block', margin: '0', borderTopColor: 'white' }}></span> : (isNL ? 'Recept Opslaan 💾' : 'Save Recipe 💾')}
+                                {loading ? <span className="spinner" style={{ display: 'inline-block', margin: '0', borderTopColor: 'white' }}></span> : (isNL ? 'Recept Opslaan' : 'Save Recipe')}
                             </button>
                         </div>
                     </form>

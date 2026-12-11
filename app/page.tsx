@@ -4,7 +4,17 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useI18n } from '@/lib/i18n';
-import { IconCart, IconCheck, IconClipboard, IconTag, IconX } from '@/components/ui-icons';
+import {
+    IconCart,
+    IconCheck,
+    IconClipboard,
+    IconClock,
+    IconFilter,
+    IconHeart,
+    IconRefresh,
+    IconTag,
+    IconX,
+} from '@/components/ui-icons';
 import { SafeImg, SafeVideo } from '@/components/SafeMedia';
 import { sanitizeRecipeForDisplay } from '@/lib/safe-url-client';
 import {
@@ -271,8 +281,9 @@ export default function Home() {
                                 flexWrap: 'wrap',
                             }}
                         >
-                            <span style={{ fontSize: '0.92rem', fontWeight: '500', color: 'var(--text-primary)' }}>
-                                ↻ {retryJobs.length}{' '}
+                            <span style={{ fontSize: '0.92rem', fontWeight: '500', color: 'var(--text-primary)', display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                <IconRefresh size={16} />
+                                {retryJobs.length}{' '}
                                 {isNL
                                     ? retryJobs.length === 1
                                         ? 'import wacht op automatische herpoging'
@@ -322,25 +333,28 @@ export default function Home() {
                         type="button"
                         onClick={() => setFavoritesOnly((prev) => !prev)}
                         className={`btn ${favoritesOnly ? '' : 'btn-secondary'}`}
-                        style={{ padding: '0 16px', fontSize: '1.1rem' }}
+                        style={{ width: '56px', height: '56px', padding: 0, flexShrink: 0 }}
                         title={isNL ? 'Alleen favorieten' : 'Favorites only'}
                         aria-label={isNL ? 'Filter op favorieten' : 'Filter favorites'}
                         aria-pressed={favoritesOnly}
                     >
-                        {favoritesOnly ? '♥' : '♡'}
+                        <IconHeart size={20} filled={favoritesOnly} />
                     </button>
                     <button
                         type="button"
                         onClick={() => setShowFilters(!showFilters)}
                         className={`btn ${showFilters || selectedTags.length > 0 ? '' : 'btn-secondary'}`}
-                        style={{ padding: '0 18px', fontSize: '1.2rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                        style={{
+                            minWidth: '56px',
+                            height: '56px',
+                            padding: selectedTags.length > 0 ? '0 14px' : 0,
+                            flexShrink: 0,
+                        }}
                         title={isNL ? 'Filters bekijken' : 'View filters'}
                         aria-label={isNL ? 'Filters bekijken' : 'View filters'}
                         aria-expanded={showFilters}
                     >
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-                        </svg>
+                        <IconFilter size={20} />
                         {selectedTags.length > 0 && (
                             <span
                                 style={{
@@ -364,12 +378,12 @@ export default function Home() {
                         type="button"
                         onClick={toggleSelectionMode}
                         className={`btn ${selectionMode ? '' : 'btn-secondary'}`}
-                        style={{ padding: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                        style={{ width: '56px', height: '56px', padding: 0, flexShrink: 0 }}
                         title={t('generateList')}
                         aria-label={t('generateList')}
                         aria-pressed={selectionMode}
                     >
-                        <IconCart size={22} />
+                        <IconCart size={20} />
                     </button>
                     {selectionMode && selectedRecipes.size > 0 && (
                         <button type="button" onClick={() => setShowPortionModal(true)} className="btn" style={{ padding: '0 20px' }}>
@@ -533,7 +547,7 @@ export default function Home() {
                                             backdropFilter: 'blur(4px)',
                                         }}
                                     >
-                                        {recipe.isFavorite ? '♥' : '♡'}
+                                        <IconHeart size={17} filled={Boolean(recipe.isFavorite)} />
                                     </button>
                                 )}
 
@@ -617,10 +631,16 @@ export default function Home() {
                                                 {recipe.description}
                                             </p>
                                         )}
-                                        <p>
-                                            {isNL ? 'Voor' : 'For'} {recipe.portions} {isNL ? 'personen' : 'servings'} ·{' '}
-                                            {recipe.ingredients?.length || 0} {t('ingredients').toLowerCase()}
-                                            {durationLabel ? ` · ⏱️ ${durationLabel}` : ''}
+                                        <p style={{ display: 'flex', alignItems: 'center', columnGap: '10px', rowGap: '4px', flexWrap: 'wrap' }}>
+                                            <span>
+                                                {isNL ? 'Voor' : 'For'} {recipe.portions} {isNL ? 'personen' : 'servings'} ·{' '}
+                                                {recipe.ingredients?.length || 0} {t('ingredients').toLowerCase()}
+                                            </span>
+                                            {durationLabel && (
+                                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
+                                                    <IconClock size={14} /> {durationLabel}
+                                                </span>
+                                            )}
                                         </p>
                                     </div>
                                 </div>

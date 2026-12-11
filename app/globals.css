@@ -52,6 +52,10 @@
     --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.55);
 }
 
+[data-theme="dark"] img[src="/logo.svg"] {
+    filter: invert(0.92);
+}
+
 * {
     box-sizing: border-box;
     margin: 0;

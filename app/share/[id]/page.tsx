@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { useI18n } from '@/lib/i18n';
-import { IconFlame, IconSmartphone } from '@/components/ui-icons';
+import { IconClock, IconFlame, IconSmartphone } from '@/components/ui-icons';
 import { sanitizeRecipeForDisplay } from '@/lib/safe-url-client';
 import { SafeExternalLink } from '@/components/SafeMedia';
 import MediaCarousel from '@/components/MediaCarousel';
@@ -133,9 +133,12 @@ export default function SharedRecipeDetail() {
                                 borderRadius: '12px',
                                 fontSize: '0.85rem',
                                 fontWeight: '600',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
                             }}
                         >
-                            ⏱️ {durationLabel}
+                            <IconClock size={14} /> {durationLabel}
                         </span>
                     )}
                     {recipe.tags &&

@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useI18n } from '@/lib/i18n';
+import { IconLogOut, IconMoon, IconSun } from '@/components/ui-icons';
 
 type ThemeMode = 'light' | 'dark';
 
@@ -9,8 +11,8 @@ const STORAGE_KEY = 'clipcookbook-theme';
 
 export default function HeaderControls() {
     const { isNL } = useI18n();
+    const router = useRouter();
     const [theme, setTheme] = useState<ThemeMode>('light');
-    const [mounted, setMounted] = useState(false);
     const [loggedInByCookie, setLoggedInByCookie] = useState(false);
 
     useEffect(() => {
@@ -21,7 +23,6 @@ export default function HeaderControls() {
 
         const raf = requestAnimationFrame(() => {
             setTheme(initial);
-            setMounted(true);
         });
 
         fetch('/api/auth/session', { credentials: 'include', cache: 'no-store' })
@@ -49,32 +50,51 @@ export default function HeaderControls() {
         try {
             await fetch('/api/logout', { method: 'POST', credentials: 'include' });
         } finally {
-            window.location.href = '/login';
+            setLoggedInByCookie(false);
+            router.replace('/login');
+            router.refresh();
         }
     };
 
     return (
         <>
-            {mounted && (
-                <button
-                    type="button"
-                    onClick={toggleTheme}
-                    className="btn btn-secondary header-add-btn"
-                    aria-label={theme === 'dark' ? (isNL ? 'Schakel naar lichte modus' : 'Switch to light mode') : isNL ? 'Schakel naar donkere modus' : 'Switch to dark mode'}
-                    title={theme === 'dark' ? (isNL ? 'Lichte modus' : 'Light mode') : isNL ? 'Donkere modus' : 'Dark mode'}
-                    style={{ padding: '8px 11px' }}
-                >
-                    {theme === 'dark' ? '☀️' : '🌙'}
-                </button>
-            )}
+            <button
+                type="button"
+                onClick={toggleTheme}
+                className="btn btn-secondary header-add-btn"
+                aria-label={
+                    theme === 'dark'
+                        ? isNL
+                            ? 'Schakel naar lichte modus'
+                            : 'Switch to light mode'
+                        : isNL
+                          ? 'Schakel naar donkere modus'
+                          : 'Switch to dark mode'
+                }
+                title={
+                    theme === 'dark'
+                        ? isNL
+                            ? 'Lichte modus'
+                            : 'Light mode'
+                        : isNL
+                          ? 'Donkere modus'
+                          : 'Dark mode'
+                }
+                style={{ width: '38px', height: '38px', padding: 0 }}
+            >
+                {theme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
+            </button>
             {loggedInByCookie && (
                 <button
                     type="button"
                     onClick={() => void handleLogout()}
                     className="btn btn-secondary header-add-btn"
-                    style={{ padding: '8px 12px', fontSize: '0.85rem' }}
+                    title={isNL ? 'Uitloggen' : 'Log out'}
+                    aria-label={isNL ? 'Uitloggen' : 'Log out'}
+                    style={{ height: '38px', padding: '0 12px', fontSize: '0.85rem' }}
                 >
-                    {isNL ? 'Uitloggen' : 'Log out'}
+                    <IconLogOut size={16} />
+                    <span>{isNL ? 'Uitloggen' : 'Log out'}</span>
                 </button>
             )}
         </>

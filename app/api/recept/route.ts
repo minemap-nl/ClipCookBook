@@ -43,42 +43,50 @@ export async function GET(req: Request) {
         return NextResponse.json({ error: 'Niet geautoriseerd' }, { status: 401 });
     }
 
-    const recipes = await prisma.recipe.findMany({
-        orderBy: { createdAt: 'desc' },
-        include: { ingredients: true },
-    });
+    try {
+        const recipes = await prisma.recipe.findMany({
+            orderBy: { createdAt: 'desc' },
+            include: { ingredients: true },
+        });
 
-    const transformVid = (p: string | null) => {
-        if (!p) return null;
-        return p
-            .replace(/^\/videos\//, '/api/v/')
-            .replace(/^\/api\/video\//, '/api/v/')
-            .replace(/\.mp4$/i, '');
-    };
+        const transformVid = (p: string | null) => {
+            if (!p) return null;
+            return p
+                .replace(/^\/videos\//, '/api/v/')
+                .replace(/^\/api\/video\//, '/api/v/')
+                .replace(/\.mp4$/i, '');
+        };
 
-    const transformed = recipes.map((r) => ({
-        ...r,
-        thumbnailPath: r.thumbnailPath?.replace(/^\/thumbnails\//, '/api/thumbnail/') ?? null,
-        videoPath: transformVid(r.videoPath),
-        media:
-            r.media
-                ?.split(',')
-                .map((item) => {
-                    const trimmed = item.trim();
-                    if (
-                        trimmed.includes('/api/v/') ||
-                        trimmed.includes('/api/video/') ||
-                        trimmed.includes('/videos/') ||
-                        trimmed.match(/\.(mp4|mov|webm)$/i)
-                    ) {
-                        return transformVid(trimmed);
-                    }
-                    return trimmed;
-                })
-                .join(',') ?? null,
-    }));
+        const transformed = recipes.map((r) => ({
+            ...r,
+            thumbnailPath: r.thumbnailPath?.replace(/^\/thumbnails\//, '/api/thumbnail/') ?? null,
+            videoPath: transformVid(r.videoPath),
+            media:
+                r.media
+                    ?.split(',')
+                    .map((item) => {
+                        const trimmed = item.trim();
+                        if (
+                            trimmed.includes('/api/v/') ||
+                            trimmed.includes('/api/video/') ||
+                            trimmed.includes('/videos/') ||
+                            trimmed.match(/\.(mp4|mov|webm)$/i)
+                        ) {
+                            return transformVid(trimmed);
+                        }
+                        return trimmed;
+                    })
+                    .join(',') ?? null,
+        }));
 
-    return NextResponse.json(transformed);
+        return NextResponse.json(transformed);
+    } catch (e) {
+        console.error('[GET /api/recept] Database error:', e);
+        return NextResponse.json(
+            { error: 'Database nog niet geïnitialiseerd. Voer `bunx prisma db push` uit.' },
+            { status: 500 }
+        );
+    }
 }
 
 // Handmatig een recept toevoegen (Ondersteunt JSON én FormData voor video/foto uploads)

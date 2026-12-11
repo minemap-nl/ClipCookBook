@@ -10,7 +10,7 @@ import FilmstripScrubber from '@/components/FilmstripScrubber';
 import MediaCarousel from '@/components/MediaCarousel';
 import TimerBar, { useRecipeTimers } from '@/components/TimerBar';
 import RecipeViewContent from '@/components/RecipeViewContent';
-import { IconFlame, IconSmartphone } from '@/components/ui-icons';
+import { IconCalendarCheck, IconClock, IconFlame, IconHeart, IconNote, IconSmartphone } from '@/components/ui-icons';
 import { safeImageSrc, sanitizeRecipeForDisplay } from '@/lib/safe-url-client';
 import { SafeExternalLink, SafeImg, SafeVideo } from '@/components/SafeMedia';
 import { buildRecipeMediaList, formatDurationLabel, isVideoMediaUrl } from '@/lib/recipe-helpers';
@@ -389,18 +389,19 @@ export default function ReceptDetail() {
                                 className={`btn ${recipe.isFavorite ? '' : 'btn-secondary'}`}
                                 aria-label={isNL ? 'Favoriet schakelen' : 'Toggle favorite'}
                                 aria-pressed={Boolean(recipe.isFavorite)}
-                                style={{ padding: '8px 12px', fontSize: '0.9rem' }}
+                                style={{ width: '38px', height: '38px', padding: 0 }}
                             >
-                                {recipe.isFavorite ? '♥' : '♡'}
+                                <IconHeart size={18} filled={Boolean(recipe.isFavorite)} />
                             </button>
                             <button
                                 type="button"
                                 onClick={handleMarkCookedToday}
                                 className="btn btn-secondary"
-                                style={{ padding: '8px 12px', fontSize: '0.85rem' }}
+                                style={{ height: '38px', padding: '0 12px', fontSize: '0.85rem' }}
                                 title={lastCookedLabel ? `${isNL ? 'Laatst gekookt:' : 'Last cooked:'} ${lastCookedLabel}` : undefined}
                             >
-                                ✓ {isNL ? 'Vandaag gekookt' : 'Cooked today'}
+                                <IconCalendarCheck size={16} />
+                                {isNL ? 'Vandaag gekookt' : 'Cooked today'}
                             </button>
                         </>
                     )}
@@ -505,13 +506,13 @@ export default function ReceptDetail() {
                         <h1 style={{ fontSize: '2rem', marginBottom: '6px' }}>{recipe.title}</h1>
                         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '15px' }}>
                             {durationLabel && (
-                                <span style={{ backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)', padding: '4px 10px', borderRadius: '12px', fontSize: '0.85rem', fontWeight: '600' }}>
-                                    ⏱️ {durationLabel}
+                                <span style={{ backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)', padding: '4px 10px', borderRadius: '12px', fontSize: '0.85rem', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                                    <IconClock size={14} /> {durationLabel}
                                 </span>
                             )}
                             {lastCookedLabel && (
-                                <span style={{ backgroundColor: 'var(--bg-secondary)', color: 'var(--text-secondary)', padding: '4px 10px', borderRadius: '12px', fontSize: '0.82rem' }}>
-                                    🍳 {isNL ? 'Laatst gemaakt:' : 'Last cooked:'} {lastCookedLabel}
+                                <span style={{ backgroundColor: 'var(--bg-secondary)', color: 'var(--text-secondary)', padding: '4px 10px', borderRadius: '12px', fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                                    <IconCalendarCheck size={14} /> {isNL ? 'Laatst gemaakt:' : 'Last cooked:'} {lastCookedLabel}
                                 </span>
                             )}
                             {recipe.tags &&
@@ -1035,8 +1036,8 @@ export default function ReceptDetail() {
                         {/* Persoonlijke Kooknotities */}
                         <div style={{ marginBottom: '30px', padding: '18px', backgroundColor: 'var(--bg-secondary)', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--border-color)' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '10px' }}>
-                                <h3 style={{ margin: 0, fontSize: '1.05rem' }}>
-                                    📝 {isNL ? 'Kooknotities' : 'Cooking Notes'}
+                                <h3 style={{ margin: 0, fontSize: '1.05rem', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                                    <IconNote size={17} /> {isNL ? 'Kooknotities' : 'Cooking Notes'}
                                 </h3>
                                 {notesDraft !== (recipe.notes || '') && (
                                     <button
