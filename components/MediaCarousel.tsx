@@ -84,7 +84,16 @@ export default function MediaCarousel({ media, title }: MediaCarouselProps) {
                     const isActive = idx === safeIndex;
                     const isVid = isVideoMediaUrl(src);
                     return (
-                        <div key={`${src}-${idx}`} style={{ display: isActive ? 'block' : 'none', position: 'relative' }}>
+                        <div
+                            key={`${src}-${idx}`}
+                            style={{
+                                display: isActive ? 'flex' : 'none',
+                                justifyContent: 'center',
+                                alignItems: 'center',
+                                position: 'relative',
+                                backgroundColor: 'var(--bg-secondary)',
+                            }}
+                        >
                             {isVid ? (
                                 <>
                                     <SafeVideo
@@ -104,10 +113,12 @@ export default function MediaCarousel({ media, title }: MediaCarouselProps) {
                                             }
                                         }}
                                         style={{
-                                            width: '100%',
+                                            width: 'auto',
+                                            maxWidth: '100%',
                                             maxHeight: '500px',
-                                            backgroundColor: '#000',
+                                            backgroundColor: 'transparent',
                                             display: 'block',
+                                            margin: '0 auto',
                                         }}
                                         onClick={(e) => e.stopPropagation()}
                                     />

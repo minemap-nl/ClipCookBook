@@ -562,7 +562,7 @@ export default function Home() {
                                         />
                                     </div>
                                 ) : recipe.videoPath ? (
-                                    <div style={{ width: '100%', aspectRatio: '4/3', overflow: 'hidden', backgroundColor: '#000' }}>
+                                    <div style={{ width: '100%', aspectRatio: '4/3', overflow: 'hidden', backgroundColor: 'var(--bg-secondary)' }}>
                                         <SafeVideo
                                             url={recipe.videoPath}
                                             style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center' }}
