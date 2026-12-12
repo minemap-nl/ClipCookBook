@@ -60,6 +60,7 @@ export default function ReceptDetail() {
     const [editThumbnail, setEditThumbnail] = useState<string | null>(null);
     const [sourceImage, setSourceImage] = useState<string | null>(null);
     const [uploadingThumbnail, setUploadingThumbnail] = useState(false);
+    const [autoPickingThumbnail, setAutoPickingThumbnail] = useState(false);
     const [scrubbing, setScrubbing] = useState(false);
     const [choosingVideo, setChoosingVideo] = useState(false);
     const [editSuggestedThumbnails, setEditSuggestedThumbnails] = useState<string[]>([]);
@@ -595,6 +596,69 @@ export default function ReceptDetail() {
                                         }}
                                     />
                                 </label>
+
+                                {(recipe.videoPath || recipe.originalThumbnail) && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-secondary"
+                                        disabled={autoPickingThumbnail}
+                                        style={{ padding: '8px 12px', fontSize: '0.88rem' }}
+                                        onClick={async () => {
+                                            setAutoPickingThumbnail(true);
+                                            try {
+                                                const r = await fetch(`/api/recept/${id}/thumbnail/auto`, {
+                                                    method: 'POST',
+                                                    credentials: 'include',
+                                                });
+                                                const data = (await r.json()) as {
+                                                    success?: boolean;
+                                                    thumbnailPath?: string;
+                                                    suggestedThumbnails?: string[];
+                                                    error?: string;
+                                                };
+                                                if (!r.ok || !data.thumbnailPath) {
+                                                    showToast(
+                                                        data.error ||
+                                                            (isNL ? 'Kon geen AI-omslagfoto kiezen' : 'Could not auto-pick cover photo')
+                                                    );
+                                                    return;
+                                                }
+                                                setSourceImage(data.thumbnailPath);
+                                                setEditThumbnail(data.thumbnailPath);
+                                                if (Array.isArray(data.suggestedThumbnails)) {
+                                                    setEditSuggestedThumbnails(data.suggestedThumbnails);
+                                                }
+                                                setRecipe((prev) =>
+                                                    prev
+                                                        ? {
+                                                              ...prev,
+                                                              thumbnailPath: data.thumbnailPath!,
+                                                              suggestedThumbnails:
+                                                                  data.suggestedThumbnails?.join(',') ?? prev.suggestedThumbnails,
+                                                          }
+                                                        : prev
+                                                );
+                                                showToast(
+                                                    isNL
+                                                        ? 'Nieuwe AI-omslagfoto gekozen!'
+                                                        : 'New AI cover photo selected!'
+                                                );
+                                            } catch {
+                                                showToast(isNL ? 'Fout bij AI-omslagfoto' : 'AI cover photo error');
+                                            } finally {
+                                                setAutoPickingThumbnail(false);
+                                            }
+                                        }}
+                                    >
+                                        {autoPickingThumbnail
+                                            ? isNL
+                                                ? 'AI kiest beste frame...'
+                                                : 'AI picking best frame...'
+                                            : isNL
+                                              ? 'AI beste omslagfoto kiezen'
+                                              : 'Auto-pick best cover (AI)'}
+                                    </button>
+                                )}
 
                                 {(editMedia.some((u) => !isVideoMediaUrl(u)) || recipe.originalThumbnail || editSuggestedThumbnails.length > 0) && (
                                     <div style={{ marginTop: '5px' }}>

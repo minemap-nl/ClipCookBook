@@ -370,8 +370,8 @@ export async function processImportJob(jobId: string): Promise<void> {
                         try {
                             const isAi = isAiProcessingEnabled();
                             const timestamps = isAi
-                                ? ['3%', '10%', '50%', '90%', '97%']
-                                : ['3%', '10%', '97%'];
+                                ? ['4%', '15%', '40%', '65%', '78%', '86%', '92%', '96%']
+                                : ['10%', '60%', '92%'];
 
                             const extractedCandidates = await extractFrames(
                                 outputPath,

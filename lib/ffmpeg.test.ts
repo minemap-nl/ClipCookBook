@@ -10,7 +10,7 @@ import {
     cropImageToCover,
     parseTimestampToSeconds,
 } from './ffmpeg';
-import { enforce4x3AndClamp } from './thumbnail-ai';
+import { enforce4x3AndClamp, foodBoxTo4x3Crop } from './thumbnail-ai';
 
 describe('computePixel4x3Crop', () => {
     test('enforces true 4:3 pixel aspect ratio on 9:16 portrait frames (405x720)', () => {
@@ -41,6 +41,18 @@ describe('computePixel4x3Crop', () => {
         expect(norm.y).toBeGreaterThanOrEqual(0);
         expect(norm.x + norm.w).toBeLessThanOrEqual(1.0001);
         expect(norm.y + norm.h).toBeLessThanOrEqual(1.0001);
+    });
+
+    test('foodBoxTo4x3Crop frames portrait dish cleanly without over-zooming into tiny corners', () => {
+        // Small detected food box in upper-middle of 1080x1920 portrait Reel
+        const norm = foodBoxTo4x3Crop({ ymin: 300, xmin: 350, ymax: 550, xmax: 650 }, 1080, 1920);
+        // Enforces >= 78% width on portrait so it never zooms tightly into a blurry corner
+        expect(norm.w).toBeGreaterThanOrEqual(0.77);
+        const pxW = norm.w * 1080;
+        const pxH = norm.h * 1920;
+        expect(Math.abs(pxW / pxH - 4 / 3)).toBeLessThan(0.02);
+        expect(norm.x).toBeGreaterThanOrEqual(0);
+        expect(norm.y).toBeGreaterThanOrEqual(0);
     });
 
     test('cropImageToCover and createSmartCoverFromImage produce exact 800x600 JPEG without throwing', async () => {

@@ -487,6 +487,7 @@ export default function Home() {
                                 className="card"
                                 style={{
                                     height: '100%',
+                                    marginBottom: 0,
                                     display: 'flex',
                                     flexDirection: 'column',
                                     padding: 0,
@@ -547,7 +548,7 @@ export default function Home() {
                                     </div>
                                 ) : null}
 
-                                <div style={{ padding: '20px', flex: 1, display: 'flex', flexDirection: 'column' }}>
+                                <div style={{ padding: '16px 18px', flex: 1, display: 'flex', flexDirection: 'column' }}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                                         <h2 style={{ fontSize: '1.25rem', marginBottom: '6px', lineHeight: '1.3', flex: 1 }}>
                                             {recipe.title}
@@ -600,24 +601,44 @@ export default function Home() {
                                             )}
                                         </div>
                                     )}
-                                    <div style={{ flex: 1, color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
-                                        {recipe.description && (
-                                            <p style={{ marginBottom: '8px', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                                                {recipe.description}
-                                            </p>
-                                        )}
-                                        <p style={{ display: 'flex', alignItems: 'center', columnGap: '10px', rowGap: '4px', flexWrap: 'wrap' }}>
-                                            <span>
-                                                {isNL ? 'Voor' : 'For'} {recipe.portions} {isNL ? 'personen' : 'servings'} ·{' '}
-                                                {recipe.ingredients?.length || 0} {t('ingredients').toLowerCase()}
-                                            </span>
-                                            {durationLabel && (
-                                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
-                                                    <IconClock size={14} /> {durationLabel}
-                                                </span>
-                                            )}
+                                    {recipe.description && (
+                                        <p
+                                            style={{
+                                                color: 'var(--text-secondary)',
+                                                fontSize: '0.9rem',
+                                                marginBottom: '10px',
+                                                display: '-webkit-box',
+                                                WebkitLineClamp: 2,
+                                                WebkitBoxOrient: 'vertical',
+                                                overflow: 'hidden',
+                                            }}
+                                        >
+                                            {recipe.description}
                                         </p>
-                                    </div>
+                                    )}
+                                    <p
+                                        style={{
+                                            marginTop: 'auto',
+                                            paddingTop: '4px',
+                                            color: 'var(--text-secondary)',
+                                            fontSize: '0.85rem',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            columnGap: '10px',
+                                            rowGap: '4px',
+                                            flexWrap: 'wrap',
+                                        }}
+                                    >
+                                        <span>
+                                            {isNL ? 'Voor' : 'For'} {recipe.portions} {isNL ? 'personen' : 'servings'} ·{' '}
+                                            {recipe.ingredients?.length || 0} {t('ingredients').toLowerCase()}
+                                        </span>
+                                        {durationLabel && (
+                                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
+                                                <IconClock size={14} /> {durationLabel}
+                                            </span>
+                                        )}
+                                    </p>
                                 </div>
                             </div>
                         );

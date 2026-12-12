@@ -295,8 +295,9 @@ export const cropImageToCover = async (
 };
 
 /**
- * Generates an aspect-ratio-safe 4:3 cover thumbnail using libvips saliency ('attention') cropping.
- * Fast, zero API calls, never squashes portrait or landscape images.
+ * Generates an aspect-ratio-safe 4:3 cover thumbnail centered on the frame.
+ * Uses 'centre' instead of libvips 'attention' (which prioritizes skin tones like fingers
+ * and high-contrast baking tray corners over centered food).
  */
 export const createSmartCoverFromImage = async (
     inputImagePath: string,
@@ -307,7 +308,7 @@ export const createSmartCoverFromImage = async (
             .rotate()
             .resize(COVER_WIDTH, COVER_HEIGHT, {
                 fit: 'cover',
-                position: sharp.strategy.attention,
+                position: 'centre',
             })
             .jpeg({ quality: 88, mozjpeg: true })
             .toFile(outputImagePath);

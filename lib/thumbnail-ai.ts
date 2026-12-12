@@ -13,9 +13,17 @@ export interface ThumbnailCropBox {
     h: number;
 }
 
+export interface FoodBox1000 {
+    ymin: number;
+    xmin: number;
+    ymax: number;
+    xmax: number;
+}
+
 export interface ThumbnailAiTopCandidate {
     index: number;
     score: number;
+    hasOverlayText?: boolean;
     crop: ThumbnailCropBox;
 }
 
@@ -36,6 +44,49 @@ export function enforce4x3AndClamp(
         w: rect.width / safeW,
         h: rect.height / safeH,
     };
+}
+
+/**
+ * Converts Gemini's native 0..1000 bounding box (`ymin, xmin, ymax, xmax`) of the dish
+ * into a well-framed 4:3 cover crop with natural breathing room.
+ * Prevents over-zooming into tiny blurry corners by enforcing a minimum crop width of 78%
+ * on portrait frames (and 65% on landscape frames).
+ */
+export function foodBoxTo4x3Crop(
+    box: FoodBox1000,
+    imgWidth = 4,
+    imgHeight = 3
+): ThumbnailCropBox {
+    const clamp1000 = (n: number, fallback: number) =>
+        Number.isFinite(n) ? Math.max(0, Math.min(1000, n)) : fallback;
+
+    const ymin = clamp1000(box.ymin, 200);
+    const xmin = clamp1000(box.xmin, 100);
+    const ymax = clamp1000(box.ymax, 800);
+    const xmax = clamp1000(box.xmax, 900);
+
+    const x0 = Math.min(xmin, xmax) / 1000;
+    const x1 = Math.max(xmin, xmax) / 1000;
+    const y0 = Math.min(ymin, ymax) / 1000;
+    const y1 = Math.max(ymin, ymax) / 1000;
+
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+
+    // Add 15% breathing room around the detected dish, and prevent extreme zoom-ins
+    const isPortrait = imgHeight > imgWidth;
+    const minW = isPortrait ? 0.78 : 0.65;
+    const w = Math.min(1, Math.max(minW, (x1 - x0) * 1.15));
+    const h = Math.min(1, Math.max(0.25, (y1 - y0) * 1.15));
+
+    const raw: ThumbnailCropBox = {
+        x: Math.max(0, Math.min(1 - w, cx - w / 2)),
+        y: Math.max(0, Math.min(1 - h, cy - h / 2)),
+        w,
+        h,
+    };
+
+    return enforce4x3AndClamp(raw, imgWidth, imgHeight);
 }
 
 function isTransientAiError(err: unknown): boolean {
@@ -102,21 +153,18 @@ export async function rankThumbnailCandidatesAI(params: {
         .join(', ');
     const contextHint = [recipeTitle, recipeDescription].filter(Boolean).join(' — ');
 
-    const prompt = `Je kiest de beste thumbnail/crop voor een recept${contextHint ? ` (${contextHint})` : ''}.
+    const prompt = `Je kiest de mooiste kookboek-omslagfoto voor het recept${contextHint ? ` (${contextHint})` : ''}.
 
-Er zijn ${candidates.length} kandidaat-afbeeldingen: ${labels}.
-Kies een 4:3 liggende uitsnede (breedte:hoogte = 4:3 in PIXELS) waarin het gerecht het best en duidelijkst zichtbaar is.
+Er zijn ${candidates.length} kandidaat-afbeeldingen (0-based index): ${labels}.
 
-Regels:
-1) Geef voorkeur aan een duidelijke weergave van het gerecht (eten dominant). Geen gezichten, geen keuken-gereedschap als hoofdonderwerp.
-2) Tekst mag, maar alleen als het niet is afgeknipt/afgesneden. Als er twijfel is: geef voorkeur aan eten boven tekst.
-3) Vermijd blurry of bewegingsonscherpte frames.
-4) Soms is een close-up of doorsnede (cross section) beter dan het volledige gerecht.
-5) Kies voor de cover de meest aantrekkelijke compositie.
-6) Belangrijk voor staande (9:16) foto's: een 4:3 uitsnede in PIXELS gebruikt bij volle breedte (w=1.0) slechts ongeveer h=0.42 van de hoogte! Richt (x,y,w,h) precies op waar het eten staat.
+Strikte selectieregels (in volgorde van belang):
+1) HET EINDGERECHT CENTRAAL: kies het frame waarop het afgewerkte, smakelijke gerecht het duidelijkst en scherpst te zien is (bijv. geserveerd op bord, in schaal/pan of een smakelijke doorsnede).
+2) VERMIJD TEKST OVER HET ETEN: geef heel sterk de voorkeur aan een SCHOON frame ZONDER grote titeltekst, ondertiteling, stickers of captions over het gerecht. Zet hasOverlayText=true als er tekst/ondertiteling over het voedsel of midden van het beeld staat.
+3) GEEN VINGERS, HANDEN, GEZICHTEN OF LEGE BAKPLATEN: vermijd frames waar handen/vingers, een persoon, een aanrecht of de rand van een lege bakplaat domineren.
+4) GEEN BEWEGINGSONSCHERPTE: kies een scherp, rustig frame met goed licht.
+5) LOCATIE VAN HET GERECHT (foodBox): geef voor elke gekozen afbeelding de nauwkeurige bounding box van het GERECHT zelf terug in 0..1000 coördinaten (ymin, xmin, ymax, xmax), NIET van handen of achtergrond. Wij berekenen daar zelf een nette 4:3 uitsnede omheen.
 
-Output: kies maximaal 3 beste opties (topCandidates), elk met index en een genormaliseerd crop-rectangle (x,y,w,h) in het bereik 0..1 (x/y zijn top-left).
-De opties moeten visueel verschillend zijn.`;
+Geef maximaal 3 visueel verschillende topCandidates (score 0..100, hoogste eerst).`;
 
     const responseSchema = {
         type: Type.OBJECT,
@@ -126,27 +174,32 @@ De opties moeten visueel verschillend zijn.`;
                 items: {
                     type: Type.OBJECT,
                     properties: {
-                        index: { type: Type.NUMBER, description: '0-based index van de kandidaat afbeelding' },
-                        score: { type: Type.NUMBER, description: 'Hoe goed deze kandidaat is als cover' },
-                        crop: {
+                        index: { type: Type.NUMBER, description: '0-based index van de kandidaat-afbeelding' },
+                        score: { type: Type.NUMBER, description: 'Score 0..100 voor geschiktheid als schone kookboek-omslagfoto' },
+                        hasOverlayText: {
+                            type: Type.BOOLEAN,
+                            description: 'true als er grote tekst, titel of ondertiteling over het beeld/eten staat',
+                        },
+                        foodBox: {
                             type: Type.OBJECT,
+                            description: 'Bounding box van het gerecht in 0..1000 coördinaten',
                             properties: {
-                                x: { type: Type.NUMBER, description: 'Genormaliseerde x (top-left, 0..1)' },
-                                y: { type: Type.NUMBER, description: 'Genormaliseerde y (top-left, 0..1)' },
-                                w: { type: Type.NUMBER, description: 'Genormaliseerde breedte (0..1)' },
-                                h: { type: Type.NUMBER, description: 'Genormaliseerde hoogte (0..1)' },
+                                ymin: { type: Type.NUMBER, description: 'Bovenkant gerecht (0..1000)' },
+                                xmin: { type: Type.NUMBER, description: 'Linkerkant gerecht (0..1000)' },
+                                ymax: { type: Type.NUMBER, description: 'Onderkant gerecht (0..1000)' },
+                                xmax: { type: Type.NUMBER, description: 'Rechterkant gerecht (0..1000)' },
                             },
-                            required: ['x', 'y', 'w', 'h'],
+                            required: ['ymin', 'xmin', 'ymax', 'xmax'],
                         },
                     },
-                    required: ['index', 'score', 'crop'],
+                    required: ['index', 'score', 'hasOverlayText', 'foodBox'],
                 },
             },
         },
         required: ['topCandidates'],
     };
 
-    const contents: Array<string | { fileData: { fileUri: string; mimeType: string } }> = [prompt];
+    const contents: Array<string | { fileData: { fileUri?: string; mimeType?: string } }> = [prompt];
     for (const u of uploaded) {
         contents.push({
             fileData: {
@@ -189,18 +242,31 @@ De opties moeten visueel verschillend zijn.`;
         const normalized: ThumbnailAiTopCandidate[] = [];
         for (const rawItem of top.slice(0, 3)) {
             if (typeof rawItem !== 'object' || rawItem === null) continue;
-            const item = rawItem as { index?: unknown; score?: unknown; crop?: ThumbnailCropBox };
+            const item = rawItem as {
+                index?: unknown;
+                score?: unknown;
+                hasOverlayText?: unknown;
+                foodBox?: FoodBox1000;
+            };
             const index = Number(item.index);
             const score = Number(item.score);
-            const crop = item.crop as ThumbnailCropBox;
-            if (!Number.isFinite(index) || !crop) continue;
+            const hasOverlayText = Boolean(item.hasOverlayText);
+            if (!Number.isFinite(index) || !item.foodBox) continue;
             const dims = dimsByIndex.get(index);
             normalized.push({
                 index,
                 score: Number.isFinite(score) ? score : 0,
-                crop: enforce4x3AndClamp(crop, dims?.width ?? 4, dims?.height ?? 3),
+                hasOverlayText,
+                crop: foodBoxTo4x3Crop(item.foodBox, dims?.width ?? 4, dims?.height ?? 3),
             });
         }
+
+        // Strongly prefer text-free food frames over text-overlay frames unless the text-free frame scored poorly (< 45)
+        normalized.sort((a, b) => {
+            const effA = a.score - (a.hasOverlayText ? 25 : 0);
+            const effB = b.score - (b.hasOverlayText ? 25 : 0);
+            return effB - effA;
+        });
 
         return normalized;
     } finally {
