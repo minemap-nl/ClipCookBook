@@ -14,8 +14,10 @@ const STORAGE_KEY = 'clipcookbook-theme';
 
 export default function HeaderControls({
     defaultTheme = 'light',
+    showThemeToggle = true,
 }: {
     defaultTheme?: DefaultThemeSetting;
+    showThemeToggle?: boolean;
 }) {
     const { isNL } = useI18n();
     const router = useRouter();
@@ -30,7 +32,12 @@ export default function HeaderControls({
             // ignore storage errors
         }
         const prefersDark = Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
-        const initial = resolveInitialTheme({ stored, defaultTheme, prefersDark });
+        const initial = resolveInitialTheme({
+            stored,
+            defaultTheme,
+            prefersDark,
+            allowUserOverride: showThemeToggle,
+        });
         document.documentElement.dataset.theme = initial;
 
         const raf = requestAnimationFrame(() => {
@@ -45,7 +52,7 @@ export default function HeaderControls({
             .catch(() => {});
 
         return () => cancelAnimationFrame(raf);
-    }, [defaultTheme]);
+    }, [defaultTheme, showThemeToggle]);
 
     const toggleTheme = () => {
         const next: ThemeMode = theme === 'dark' ? 'light' : 'dark';
@@ -70,32 +77,34 @@ export default function HeaderControls({
 
     return (
         <>
-            <button
-                type="button"
-                onClick={toggleTheme}
-                className="btn btn-secondary header-add-btn"
-                aria-label={
-                    theme === 'dark'
-                        ? isNL
-                            ? 'Schakel naar lichte modus'
-                            : 'Switch to light mode'
-                        : isNL
-                          ? 'Schakel naar donkere modus'
-                          : 'Switch to dark mode'
-                }
-                title={
-                    theme === 'dark'
-                        ? isNL
-                            ? 'Lichte modus'
-                            : 'Light mode'
-                        : isNL
-                          ? 'Donkere modus'
-                          : 'Dark mode'
-                }
-                style={{ width: '38px', height: '38px', padding: 0 }}
-            >
-                {theme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
-            </button>
+            {showThemeToggle && (
+                <button
+                    type="button"
+                    onClick={toggleTheme}
+                    className="btn btn-secondary header-add-btn"
+                    aria-label={
+                        theme === 'dark'
+                            ? isNL
+                                ? 'Schakel naar lichte modus'
+                                : 'Switch to light mode'
+                            : isNL
+                              ? 'Schakel naar donkere modus'
+                              : 'Switch to dark mode'
+                    }
+                    title={
+                        theme === 'dark'
+                            ? isNL
+                                ? 'Lichte modus'
+                                : 'Light mode'
+                            : isNL
+                              ? 'Donkere modus'
+                              : 'Dark mode'
+                    }
+                    style={{ width: '38px', height: '38px', padding: 0 }}
+                >
+                    {theme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
+                </button>
+            )}
             {loggedInByCookie && (
                 <button
                     type="button"

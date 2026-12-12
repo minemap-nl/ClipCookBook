@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { resolveDefaultTheme, resolveInitialTheme } from './theme';
+import { resolveDefaultTheme, resolveInitialTheme, resolveShowThemeToggle } from './theme';
 
 describe('theme resolution', () => {
     test('defaults to light when DEFAULT_THEME is unset or invalid', () => {
@@ -45,7 +45,7 @@ describe('theme resolution', () => {
         ).toBe('light');
     });
 
-    test('explicit user choice in localStorage overrides defaultTheme', () => {
+    test('explicit user choice in localStorage overrides defaultTheme when allowed', () => {
         expect(
             resolveInitialTheme({
                 stored: 'dark',
@@ -60,5 +60,36 @@ describe('theme resolution', () => {
                 prefersDark: true,
             })
         ).toBe('light');
+    });
+
+    test('resolveShowThemeToggle defaults to true and disables on falsy values', () => {
+        expect(resolveShowThemeToggle(undefined)).toBe(true);
+        expect(resolveShowThemeToggle('')).toBe(true);
+        expect(resolveShowThemeToggle('true')).toBe(true);
+        expect(resolveShowThemeToggle('1')).toBe(true);
+        expect(resolveShowThemeToggle('false')).toBe(false);
+        expect(resolveShowThemeToggle('FALSE')).toBe(false);
+        expect(resolveShowThemeToggle('0')).toBe(false);
+        expect(resolveShowThemeToggle('no')).toBe(false);
+        expect(resolveShowThemeToggle('off')).toBe(false);
+    });
+
+    test('ignores stored localStorage theme when theme toggle is hidden (allowUserOverride=false)', () => {
+        expect(
+            resolveInitialTheme({
+                stored: 'dark',
+                defaultTheme: 'light',
+                prefersDark: true,
+                allowUserOverride: false,
+            })
+        ).toBe('light');
+        expect(
+            resolveInitialTheme({
+                stored: 'light',
+                defaultTheme: 'dark',
+                prefersDark: false,
+                allowUserOverride: false,
+            })
+        ).toBe('dark');
     });
 });

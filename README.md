@@ -135,6 +135,10 @@ services:
     environment:
       - DATABASE_URL=file:/app/data/dev.db
       - LANGUAGE=en # UI Language ('en' or 'nl')
+      # Optional: 'light' (default), 'dark', or 'system'
+      # - DEFAULT_THEME=light
+      # Optional: show light/dark mode toggle in header (default: true)
+      # - SHOW_THEME_TOGGLE=true
       - PROCESS_METHOD=ai # Set to 'manual' to disable AI features
       - GEMINI_API_KEY=your-gemini-api-key
       - GEMINI_MODEL=gemini-3.5-flash

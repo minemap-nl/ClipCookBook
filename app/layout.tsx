@@ -5,7 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { LanguageProvider } from '@/lib/i18n';
 import { getTranslation } from '@/lib/translations';
-import { resolveDefaultTheme } from '@/lib/theme';
+import { resolveDefaultTheme, resolveShowThemeToggle } from '@/lib/theme';
 import { IconPlus } from '@/components/ui-icons';
 import HeaderControls from '@/components/HeaderControls';
 
@@ -36,6 +36,7 @@ export default function RootLayout({
     children: React.ReactNode;
 }) {
     const defaultTheme = resolveDefaultTheme(process.env.DEFAULT_THEME);
+    const showThemeToggle = resolveShowThemeToggle(process.env.SHOW_THEME_TOGGLE);
     const ssrTheme = defaultTheme === 'dark' ? 'dark' : 'light';
     const addLabel = getTranslation('add', lang).replace(/^\+\s*/, '');
 
@@ -57,7 +58,7 @@ export default function RootLayout({
                             <span style={{ marginLeft: '10px' }}>{process.env.APP_NAME || 'ClipCookBook'}</span>
                         </Link>
                         <nav className="flex items-center gap-2" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                            <HeaderControls defaultTheme={defaultTheme} />
+                            <HeaderControls defaultTheme={defaultTheme} showThemeToggle={showThemeToggle} />
                             <Link
                                 href="/toevoegen"
                                 className="btn btn-secondary header-add-btn header-add-link"

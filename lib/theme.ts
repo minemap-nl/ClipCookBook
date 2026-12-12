@@ -13,16 +13,30 @@ export function resolveDefaultTheme(raw?: string | null): DefaultThemeSetting {
 }
 
 /**
+ * Resolves SHOW_THEME_TOGGLE from environment variables.
+ * Enabled by default (true) unless explicitly set to false/0/no/off.
+ */
+export function resolveShowThemeToggle(raw?: string | null): boolean {
+    const normalized = (raw || '').trim().toLowerCase();
+    if (normalized === 'false' || normalized === '0' || normalized === 'no' || normalized === 'off') {
+        return false;
+    }
+    return true;
+}
+
+/**
  * Resolves the active client theme:
- * 1. Explicit user choice saved in localStorage ('light' | 'dark') wins.
+ * 1. Explicit user choice saved in localStorage ('light' | 'dark') wins when allowUserOverride is true (default).
  * 2. Otherwise uses DEFAULT_THEME ('light' by default, 'dark', or OS preference when 'system').
  */
 export function resolveInitialTheme(opts: {
     stored?: string | null;
     defaultTheme: DefaultThemeSetting;
     prefersDark?: boolean;
+    allowUserOverride?: boolean;
 }): ThemeMode {
-    if (opts.stored === 'dark' || opts.stored === 'light') {
+    const allowOverride = opts.allowUserOverride !== false;
+    if (allowOverride && (opts.stored === 'dark' || opts.stored === 'light')) {
         return opts.stored;
     }
     if (opts.defaultTheme === 'dark') return 'dark';
