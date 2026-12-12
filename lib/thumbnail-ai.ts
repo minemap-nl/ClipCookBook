@@ -23,7 +23,7 @@ export interface FoodBox1000 {
 export interface ThumbnailAiTopCandidate {
     index: number;
     score: number;
-    hasOverlayText?: boolean;
+    hasClippedText?: boolean;
     crop: ThumbnailCropBox;
 }
 
@@ -157,12 +157,12 @@ export async function rankThumbnailCandidatesAI(params: {
 
 Er zijn ${candidates.length} kandidaat-afbeeldingen (0-based index): ${labels}.
 
-Strikte selectieregels (in volgorde van belang):
+Selectieregels (in volgorde van belang):
 1) HET EINDGERECHT CENTRAAL: kies het frame waarop het afgewerkte, smakelijke gerecht het duidelijkst en scherpst te zien is (bijv. geserveerd op bord, in schaal/pan of een smakelijke doorsnede).
-2) VERMIJD TEKST OVER HET ETEN: geef heel sterk de voorkeur aan een SCHOON frame ZONDER grote titeltekst, ondertiteling, stickers of captions over het gerecht. Zet hasOverlayText=true als er tekst/ondertiteling over het voedsel of midden van het beeld staat.
+2) TEKST MAG, MAAR NIET HALF AFGESNEDEN: leesbare titeltekst of een mooie hook-tekst over het gerecht is prima (en vaak juist mooi!). Straf frames/uitsnedes wél hard af als tekst half of grotendeels afgesneden wordt (een heel klein randje is geen probleem, zolang het duidelijk leesbaar blijft). Zet hasClippedText=true als belangrijke tekst in de 4:3 uitsnede half of grotendeels wegvalt/onleesbaar wordt.
 3) GEEN VINGERS, HANDEN, GEZICHTEN OF LEGE BAKPLATEN: vermijd frames waar handen/vingers, een persoon, een aanrecht of de rand van een lege bakplaat domineren.
 4) GEEN BEWEGINGSONSCHERPTE: kies een scherp, rustig frame met goed licht.
-5) LOCATIE VAN HET GERECHT (foodBox): geef voor elke gekozen afbeelding de nauwkeurige bounding box van het GERECHT zelf terug in 0..1000 coördinaten (ymin, xmin, ymax, xmax), NIET van handen of achtergrond. Wij berekenen daar zelf een nette 4:3 uitsnede omheen.
+5) LOCATIE VAN HET ONDERWERP (foodBox): geef voor elke gekozen afbeelding de bounding box in 0..1000 coördinaten (ymin, xmin, ymax, xmax) rond het GERECHT (inclusief eventuele mooie titeltekst als die bij het gerecht hoort zodat de tekst niet wordt afgeknipt!), NIET rond handen of achtergrond. Wij berekenen daar zelf een nette 4:3 uitsnede omheen.
 
 Geef maximaal 3 visueel verschillende topCandidates (score 0..100, hoogste eerst).`;
 
@@ -175,24 +175,24 @@ Geef maximaal 3 visueel verschillende topCandidates (score 0..100, hoogste eerst
                     type: Type.OBJECT,
                     properties: {
                         index: { type: Type.NUMBER, description: '0-based index van de kandidaat-afbeelding' },
-                        score: { type: Type.NUMBER, description: 'Score 0..100 voor geschiktheid als schone kookboek-omslagfoto' },
-                        hasOverlayText: {
+                        score: { type: Type.NUMBER, description: 'Score 0..100 voor geschiktheid als kookboek-omslagfoto' },
+                        hasClippedText: {
                             type: Type.BOOLEAN,
-                            description: 'true als er grote tekst, titel of ondertiteling over het beeld/eten staat',
+                            description: 'true als tekst op het beeld half of grotendeels afgesneden/onleesbaar zou worden in de 4:3 uitsnede',
                         },
                         foodBox: {
                             type: Type.OBJECT,
-                            description: 'Bounding box van het gerecht in 0..1000 coördinaten',
+                            description: 'Bounding box van het gerecht (incl. bijbehorende leesbare tekst) in 0..1000 coördinaten',
                             properties: {
-                                ymin: { type: Type.NUMBER, description: 'Bovenkant gerecht (0..1000)' },
-                                xmin: { type: Type.NUMBER, description: 'Linkerkant gerecht (0..1000)' },
-                                ymax: { type: Type.NUMBER, description: 'Onderkant gerecht (0..1000)' },
-                                xmax: { type: Type.NUMBER, description: 'Rechterkant gerecht (0..1000)' },
+                                ymin: { type: Type.NUMBER, description: 'Bovenkant (0..1000)' },
+                                xmin: { type: Type.NUMBER, description: 'Linkerkant (0..1000)' },
+                                ymax: { type: Type.NUMBER, description: 'Onderkant (0..1000)' },
+                                xmax: { type: Type.NUMBER, description: 'Rechterkant (0..1000)' },
                             },
                             required: ['ymin', 'xmin', 'ymax', 'xmax'],
                         },
                     },
-                    required: ['index', 'score', 'hasOverlayText', 'foodBox'],
+                    required: ['index', 'score', 'hasClippedText', 'foodBox'],
                 },
             },
         },
@@ -245,26 +245,26 @@ Geef maximaal 3 visueel verschillende topCandidates (score 0..100, hoogste eerst
             const item = rawItem as {
                 index?: unknown;
                 score?: unknown;
-                hasOverlayText?: unknown;
+                hasClippedText?: unknown;
                 foodBox?: FoodBox1000;
             };
             const index = Number(item.index);
             const score = Number(item.score);
-            const hasOverlayText = Boolean(item.hasOverlayText);
+            const hasClippedText = Boolean(item.hasClippedText);
             if (!Number.isFinite(index) || !item.foodBox) continue;
             const dims = dimsByIndex.get(index);
             normalized.push({
                 index,
                 score: Number.isFinite(score) ? score : 0,
-                hasOverlayText,
+                hasClippedText,
                 crop: foodBoxTo4x3Crop(item.foodBox, dims?.width ?? 4, dims?.height ?? 3),
             });
         }
 
-        // Strongly prefer text-free food frames over text-overlay frames unless the text-free frame scored poorly (< 45)
+        // Readable text is totally fine, but heavily penalize half/mostly clipped text
         normalized.sort((a, b) => {
-            const effA = a.score - (a.hasOverlayText ? 25 : 0);
-            const effB = b.score - (b.hasOverlayText ? 25 : 0);
+            const effA = a.score - (a.hasClippedText ? 30 : 0);
+            const effB = b.score - (b.hasClippedText ? 30 : 0);
             return effB - effA;
         });
 
