@@ -5,7 +5,7 @@
   ],
   "timezone": "Europe/Amsterdam",
   "schedule": [
-    "before 9am on Monday"
+    "after 8am and before 10am on Saturday"
   ],
   "semanticCommits": "enabled",
   "semanticCommitType": "chore",
@@ -78,7 +78,7 @@
       "semanticCommitType": "chore",
       "semanticCommitScope": "deps-runtime",
       "schedule": [
-        "before 9am on Monday"
+        "after 8am and before 10am on Saturday"
       ],
       "automerge": true,
       "automergeType": "pr"
@@ -99,7 +99,7 @@
       "semanticCommitType": "chore",
       "semanticCommitScope": "deps-dev",
       "schedule": [
-        "before 9am on Monday"
+        "after 8am and before 10am on Saturday"
       ],
       "automerge": true,
       "automergeType": "pr"
@@ -118,7 +118,7 @@
       "semanticCommitType": "chore",
       "semanticCommitScope": "deps-dev",
       "schedule": [
-        "before 9am on Monday"
+        "after 8am and before 10am on Saturday"
       ],
       "automerge": true,
       "automergeType": "pr"
@@ -139,7 +139,7 @@
       "semanticCommitType": "chore",
       "semanticCommitScope": "deps-minor",
       "schedule": [
-        "before 9am on Monday"
+        "after 8am and before 10am on Saturday"
       ],
       "automerge": false
     }
