@@ -172,7 +172,7 @@ export const extractFrames = async (
     baseThumbnailName: string,
     options?: Partial<ExtractFramesOptions>
 ): Promise<ThumbnailCandidate[]> => {
-    const absoluteOutputDir = path.join(process.cwd(), outputDir);
+    const absoluteOutputDir = path.join(/*turbopackIgnore: true*/ process.cwd(), outputDir);
     if (!fs.existsSync(absoluteOutputDir)) {
         fs.mkdirSync(absoluteOutputDir, { recursive: true });
     }

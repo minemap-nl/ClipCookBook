@@ -13,7 +13,7 @@ export async function POST(req: Request) {
     try {
         const dbUrl = process.env.DATABASE_URL || 'file:./dev.db';
         const strippedPath = dbUrl.replace(/^file:/, '');
-        const dbPath = path.resolve(process.cwd(), strippedPath);
+        const dbPath = path.resolve(/*turbopackIgnore: true*/ process.cwd(), strippedPath);
 
         const backupDir = path.join(process.cwd(), 'backups');
         const dateStr = new Date().toISOString().replace(/[:.]/g, '-');

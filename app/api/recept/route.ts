@@ -172,7 +172,7 @@ export async function POST(req: Request) {
                     const targetDir = isVid ? videosDir : thumbsDir;
 
                     const buffer = Buffer.from(await file.arrayBuffer());
-                    await fs.writeFile(path.join(targetDir, filename), buffer);
+                    await fs.writeFile(path.join(/*turbopackIgnore: true*/ targetDir, filename), buffer);
 
                     savedMediaPaths.push(isVid ? `/api/v/${id}` : `/api/thumbnail/${filename}`);
                 }

@@ -76,7 +76,7 @@ export async function POST(req: Request) {
             const id = crypto.randomUUID();
             const fileName = `${id}${ext}`;
             const targetDir = isVideo ? videosDir : thumbsDir;
-            const filePath = path.join(targetDir, fileName);
+            const filePath = path.join(/*turbopackIgnore: true*/ targetDir, fileName);
 
             const buffer = Buffer.from(await file.arrayBuffer());
             fs.writeFileSync(filePath, buffer);

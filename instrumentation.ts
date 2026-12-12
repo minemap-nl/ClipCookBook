@@ -39,7 +39,7 @@ export async function register() {
                 try {
                     const dbUrl = process.env.DATABASE_URL || 'file:./dev.db';
                     const strippedPath = dbUrl.replace(/^file:/, '');
-                    const dbPath = path.resolve(process.cwd(), strippedPath);
+                    const dbPath = path.resolve(/*turbopackIgnore: true*/ process.cwd(), strippedPath);
 
                     const backupDir = path.join(process.cwd(), 'backups');
                     const dateStr = new Date().toISOString().replace(/[:.]/g, '-');
@@ -193,13 +193,13 @@ export async function register() {
 
                 for (const { dir, matchStem } of dirsToClean) {
                     try {
-                        const files = await fs.readdir(dir);
+                        const files = await fs.readdir(/*turbopackIgnore: true*/ dir);
                         for (const file of files) {
                             if (file === '.placeholder' || file === '.gitkeep') continue;
 
                             if (!isStillReferenced(file, matchStem)) {
-                                const filePath = path.join(dir, file);
-                                const stats = await fs.stat(filePath);
+                                const filePath = path.join(/*turbopackIgnore: true*/ dir, file);
+                                const stats = await fs.stat(/*turbopackIgnore: true*/ filePath);
 
                                 if (now - stats.mtimeMs > MAX_AGE_MS) {
                                     await fs.unlink(filePath);

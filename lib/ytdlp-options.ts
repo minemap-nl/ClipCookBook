@@ -6,7 +6,7 @@ import path from 'path';
 export function getYtdlpCookiesPath(): string {
     const raw = process.env.YT_DLP_COOKIES?.trim();
     if (raw) {
-        return path.isAbsolute(raw) ? raw : path.resolve(process.cwd(), raw);
+        return path.isAbsolute(raw) ? raw : path.resolve(/*turbopackIgnore: true*/ process.cwd(), raw);
     }
     return path.resolve(process.cwd(), 'data', 'cookies.txt');
 }
@@ -15,7 +15,7 @@ export function getYtdlpCookiesPath(): string {
 export function areYtdlpCookiesConfigured(): boolean {
     if (process.env.YT_DLP_COOKIES?.trim()) return true;
     try {
-        return fs.existsSync(getYtdlpCookiesPath());
+        return fs.existsSync(/*turbopackIgnore: true*/ getYtdlpCookiesPath());
     } catch {
         return false;
     }
@@ -24,7 +24,7 @@ export function areYtdlpCookiesConfigured(): boolean {
 export function getYtdlpCookieFlags(): { cookies?: string } {
     const cookiePath = getYtdlpCookiesPath();
     try {
-        if (!fs.existsSync(cookiePath) || !fs.statSync(cookiePath).isFile()) {
+        if (!fs.existsSync(/*turbopackIgnore: true*/ cookiePath) || !fs.statSync(/*turbopackIgnore: true*/ cookiePath).isFile()) {
             if (process.env.YT_DLP_COOKIES?.trim()) {
                 console.warn(`[yt-dlp] YT_DLP_COOKIES set but file missing: ${cookiePath}`);
             }
@@ -164,8 +164,8 @@ export async function readYtdlpCookiesStatus(): Promise<{
     const cookiePath = getYtdlpCookiesPath();
     const configured = areYtdlpCookiesConfigured();
     try {
-        const st = await fsPromises.stat(cookiePath);
-        const raw = await fsPromises.readFile(cookiePath, 'utf8');
+        const st = await fsPromises.stat(/*turbopackIgnore: true*/ cookiePath);
+        const raw = await fsPromises.readFile(/*turbopackIgnore: true*/ cookiePath, 'utf8');
         const check = validateNetscapeCookies(raw);
         return {
             configured,
