@@ -55,6 +55,40 @@ describe('computePixel4x3Crop', () => {
         expect(norm.y).toBeGreaterThanOrEqual(0);
     });
 
+    test('foodBoxTo4x3Crop shifts upward to avoid half-clipped bottom text (Nutella cookie case)', () => {
+        // 1080x1920 portrait frame: cookie is centered at y=300..660; text sits right below at y=680..770
+        // Without text avoidance, the 4:3 crop (height ~0.422) spans y≈0.269..0.691, slicing into the top of the text!
+        const food = { ymin: 300, xmin: 120, ymax: 660, xmax: 880 };
+        const text = [{ ymin: 680, xmin: 150, ymax: 770, xmax: 850 }];
+        const norm = foodBoxTo4x3Crop(food, 1080, 1920, text);
+        // Should shift slightly UP so the bottom of the crop stays above y=0.680 (text 100% out of frame!)
+        expect(norm.y + norm.h).toBeLessThanOrEqual(0.68);
+        // Food remains well inside the frame
+        expect(norm.y).toBeLessThanOrEqual(0.3);
+    });
+
+    test('foodBoxTo4x3Crop keeps centered readable title text cleanly inside the crop (Bolognese case)', () => {
+        // 1080x1920 portrait frame: food at y=280..680, wide title centered over sauce at y=460..560
+        const food = { ymin: 280, xmin: 200, ymax: 680, xmax: 800 };
+        const text = [{ ymin: 460, xmin: 40, ymax: 560, xmax: 960 }];
+        const norm = foodBoxTo4x3Crop(food, 1080, 1920, text);
+        // Full text stays cleanly inside the crop both vertically and horizontally
+        expect(norm.y).toBeLessThanOrEqual(0.46);
+        expect(norm.y + norm.h).toBeGreaterThanOrEqual(0.56);
+        expect(norm.x).toBeLessThanOrEqual(0.05);
+        expect(norm.x + norm.w).toBeGreaterThanOrEqual(0.95);
+    });
+
+    test('foodBoxTo4x3Crop shifts downward to avoid half-clipped top text', () => {
+        // 1080x1920 portrait frame: food at y=380..720, caption banner right above at y=240..360
+        const food = { ymin: 380, xmin: 120, ymax: 720, xmax: 880 };
+        const text = [{ ymin: 240, xmin: 150, ymax: 360, xmax: 850 }];
+        const norm = foodBoxTo4x3Crop(food, 1080, 1920, text);
+        // Should shift slightly DOWN so the top of the crop clears y=0.360 (text 100% out of frame)
+        expect(norm.y).toBeGreaterThanOrEqual(0.36);
+        expect(norm.y + norm.h).toBeGreaterThanOrEqual(0.72);
+    });
+
     test('cropImageToCover and createSmartCoverFromImage produce exact 800x600 JPEG without throwing', async () => {
         const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccb-crop-'));
         const src = path.join(tmpDir, 'portrait.jpg');
