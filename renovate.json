@@ -45,11 +45,11 @@
       "allowedVersions": "<4"
     },
     {
-      "description": "Keep TypeScript <6.1 until eslint-config-next supports TS 7",
+      "description": "Keep TypeScript on v5.x until ready to upgrade",
       "matchPackageNames": [
         "typescript"
       ],
-      "allowedVersions": "<6.1"
+      "allowedVersions": "<6"
     },
     {
       "description": "Keep undici on v7.x to avoid conflicting Node/Next peer ranges",
