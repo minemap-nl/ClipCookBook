@@ -161,7 +161,7 @@ jobs:
         uses: docker/setup-buildx-action@v4
 
       - name: Build local Docker image for Trivy scan
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           load: true
@@ -181,7 +181,7 @@ jobs:
 
       - name: Build and push Docker image to GHCR
         if: env.PUSH_IMAGE == 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: true
