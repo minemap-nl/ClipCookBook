@@ -1,4 +1,4 @@
-FROM node:24-alpine AS base
+FROM node:26-alpine AS base
 
 # Security: upgrade Alpine packages (lcms2, xz-libs, libpng via ffmpeg, etc.) in every stage.
 RUN apk update && apk upgrade --no-cache
