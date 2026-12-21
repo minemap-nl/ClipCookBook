@@ -18,13 +18,16 @@ export interface ExtractedData {
     cookTimeMinutes?: number | null;
 }
 
-// Language helper
-const LANG = (process.env.LANGUAGE || 'en').toLowerCase();
-const isNL = LANG === 'nl';
+// Language helper (read dynamically so runtime/test changes to process.env.LANGUAGE work)
+function isNL(): boolean {
+    return (process.env.LANGUAGE || 'en').toLowerCase() === 'nl';
+}
 
 const UNITS_NL = ['gram', 'g', 'ml', 'cl', 'l', 'liter', 'el', 'tl', 'eetlepel', 'theelepel', 'snuf', 'snufje', 'stuks', 'teen', 'tenen', 'kopje', 'zakje', 'blikje', 'druppel', 'eetlepels', 'theelepels', 'teentje'];
 const UNITS_EN = ['gram', 'g', 'mg', 'kg', 'ml', 'cl', 'l', 'liter', 'tbsp', 'tsp', 'tablespoon', 'teaspoon', 'cup', 'cups', 'oz', 'ounce', 'ounces', 'lb', 'pound', 'pounds', 'pinch', 'piece', 'pieces', 'clove', 'cloves', 'can', 'drop', 'tablespoons', 'teaspoons', 'slice', 'slices'];
-const UNITS = isNL ? UNITS_NL : UNITS_EN;
+function getUnits(): string[] {
+    return isNL() ? UNITS_NL : UNITS_EN;
+}
 
 // Remove all emojis from a string
 function stripEmoji(text: string): string {
@@ -34,7 +37,7 @@ function stripEmoji(text: string): string {
 // Check if a line is a portion mention
 function isPortionLine(line: string): boolean {
     const clean = line.replace(/^[-*•+]\s*/, '').trim();
-    if (isNL) {
+    if (isNL()) {
         return /\d+([/\-]\d+)?\s+pers/i.test(clean) && clean.length < 40;
     }
     return /\d+([/\-]\d+)?\s+(serv|pers|portion)/i.test(clean) && clean.length < 40;
@@ -42,7 +45,7 @@ function isPortionLine(line: string): boolean {
 
 // Extract the number of portions from the entire text
 function extractPortions(text: string): number | null {
-    if (isNL) {
+    if (isNL()) {
         const match = text.match(/(?:voor\s+)?(\d+)(?:[/\-]\d+)?\s+pers/i);
         return match ? parseInt(match[1]) : null;
     }
@@ -53,13 +56,20 @@ function extractPortions(text: string): number | null {
 // Section header keywords
 const STEP_KEYWORDS_NL = ['bereiding', 'stappen', 'instructies', 'maakwijze', 'zo maak je het'];
 const STEP_KEYWORDS_EN = ['preparation', 'steps', 'instructions', 'directions', 'method', 'how to make'];
-const STEP_KEYWORDS = isNL ? STEP_KEYWORDS_NL : STEP_KEYWORDS_EN;
+function getStepKeywords(): string[] {
+    return isNL() ? STEP_KEYWORDS_NL : STEP_KEYWORDS_EN;
+}
 
 const INGREDIENT_REGEX_NL = /^(benodigdheden|ingrediënten|ingredienten|wat heb je nodig):?\s*/i;
 const INGREDIENT_REGEX_EN = /^(ingredients|what you need|you will need|shopping list):?\s*/i;
-const INGREDIENT_REGEX = isNL ? INGREDIENT_REGEX_NL : INGREDIENT_REGEX_EN;
+function getIngredientRegex(): RegExp {
+    return isNL() ? INGREDIENT_REGEX_NL : INGREDIENT_REGEX_EN;
+}
 
 export function extractRecipeData(text: string): ExtractedData {
+    const UNITS = getUnits();
+    const STEP_KEYWORDS = getStepKeywords();
+    const INGREDIENT_REGEX = getIngredientRegex();
     const portions = extractPortions(text);
     const result: ExtractedData = { title: undefined, description: undefined, tags: [], ingredients: [], steps: [], portions };
 
@@ -120,7 +130,7 @@ export function extractRecipeData(text: string): ExtractedData {
             }
         } else {
             if (isStepSection || result.ingredients.length > 0) {
-                const checkWord = isNL ? 'ingrediënt' : 'ingredient';
+                const checkWord = isNL() ? 'ingrediënt' : 'ingredient';
                 if (originalLine.length > 5 && !originalLine.toLowerCase().startsWith(checkWord)) {
                     const noBullet = originalLine.replace(/^[-*•+\d+\.]\s+/, '').trim();
                     if (noBullet) {
@@ -140,6 +150,7 @@ export function extractRecipeData(text: string): ExtractedData {
 }
 
 function parseIngredient(text: string): Ingredient {
+    const UNITS = getUnits();
     let amount: number | null = null;
     let unit: string | null = null;
     let name = text;
@@ -171,14 +182,14 @@ function parseIngredient(text: string): Ingredient {
         }
     }
 
-    const stripPrefix = isNL ? /^(van|x)\s+/i : /^(of|x)\s+/i;
+    const stripPrefix = isNL() ? /^(van|x)\s+/i : /^(of|x)\s+/i;
     name = name.replace(/^[\s,.:]+|[\s,.:]+$/g, '').replace(stripPrefix, '').trim();
     return { name, amount, unit };
 }
 
 // --- AI Schema descriptions ---
 function getSchemaDescriptions() {
-    if (isNL) {
+    if (isNL()) {
         return {
             isRecipeText: "True als de tekst daadwerkelijk een recept of kookinstructies bevat. False als het iets compleet anders is.",
             isRecipeVideo: "True als de video daadwerkelijk koken, een gerecht of een recept bevat. False als het iets compleet anders is.",
@@ -238,12 +249,12 @@ function buildResponseSchema(isRecipeDesc: string, portionsDesc: string): Schema
             prepTimeMinutes: {
                 type: Type.NUMBER,
                 nullable: true,
-                description: isNL ? "Geschatte voorbereidingstijd in minuten (null als onbekend)" : "Estimated prep time in minutes (null if unknown)"
+                description: isNL() ? "Geschatte voorbereidingstijd in minuten (null als onbekend)" : "Estimated prep time in minutes (null if unknown)"
             },
             cookTimeMinutes: {
                 type: Type.NUMBER,
                 nullable: true,
-                description: isNL ? "Geschatte kook- of baktijd in minuten (null als onbekend)" : "Estimated cook/bake time in minutes (null if unknown)"
+                description: isNL() ? "Geschatte kook- of baktijd in minuten (null als onbekend)" : "Estimated cook/bake time in minutes (null if unknown)"
             }
         },
         required: ["isRecipe", "title", "description", "tags", "ingredients", "steps", "portions"]
@@ -252,7 +263,7 @@ function buildResponseSchema(isRecipeDesc: string, portionsDesc: string): Schema
 
 // --- AI Prompts ---
 function getTextPrompt(text: string): string {
-    if (isNL) {
+    if (isNL()) {
         return `Je krijgt een beschrijving of tekst van een website/video met (hopelijk) een recept erin.
 Haal hieruit het recept en structureer dit in een titel, korte beschrijving, tags, ingrediënten, stappen en het aantal porties.
 Regels:
@@ -287,7 +298,7 @@ ${text}`;
 }
 
 function getVideoPrompt(fallbackText: string): string {
-    if (isNL) {
+    if (isNL()) {
         return `Kijk aandachtig naar de bijgevoegde video. Luister naar de gesproken stem, en lees de eventuele tekst in de video. 
 Geef me het volledige recept in het Nederlands met ingrediënten en stappen. Negeer de personen die in beeld zijn en focus op het koken en het eten.
 Combineer en vul je bevindingen uit de video aan met de volgende originele beschrijving (als die relevant tekst bevat):
@@ -322,7 +333,7 @@ Rules:
 }
 
 function getImagePrompt(fallbackText: string): string {
-    if (isNL) {
+    if (isNL()) {
         return `Kijk aandachtig naar de bijgevoegde foto('s). Dit is (zijn) een foto('s) van een ingrediëntenlijst, een recept uit een boek, een screenshot, of beelden van een gerecht.
 Geef me het volledige recept in het Nederlands met ingrediënten en stappen. Als er in de afgebeelde tekst stappen of ingrediënten staan, neem die dan exact over of structureer ze netjes.
 
@@ -357,22 +368,25 @@ Rules:
 }
 
 // --- Error messages ---
-const ERR = {
-    missingGeminiEnv: isNL
-        ? "Geen Gemini API-configuratie gevonden in .env."
-        : "Gemini API configuration missing in .env file.",
-    notRecipeText: isNL ? "Gefilterd: Tekst was geen recept." : "Filtered: Text was not a recipe.",
-    videoFailed: "Video processing failed by Google AI.",
-    notRecipeVideo: isNL
-        ? "Geen recept of kookgerelateerde content gevonden in deze video. Let op: controleer of je de juiste link gebruikt."
-        : "No recipe or cooking-related content found in this video. Note: check that you are using the correct link.",
-    notRecipeImage: isNL
-        ? "De AI kon geen recept of voedsel herkennen in de geüploade media. Probeer het met specifiekere kookfoto's."
-        : "The AI could not recognize a recipe or food in the uploaded media. Try with more specific cooking photos.",
-    aiFailed: isNL
-        ? "AI-extractie mislukt. Controleer GEMINI_API_KEY, quota en GEMINI_MODEL."
-        : "AI extraction failed. Check GEMINI_API_KEY, quota, and GEMINI_MODEL.",
-};
+function getErr() {
+    const nl = isNL();
+    return {
+        missingGeminiEnv: nl
+            ? "Geen Gemini API-configuratie gevonden in .env."
+            : "Gemini API configuration missing in .env file.",
+        notRecipeText: nl ? "Gefilterd: Tekst was geen recept." : "Filtered: Text was not a recipe.",
+        videoFailed: "Video processing failed by Google AI.",
+        notRecipeVideo: nl
+            ? "Geen recept of kookgerelateerde content gevonden in deze video. Let op: controleer of je de juiste link gebruikt."
+            : "No recipe or cooking-related content found in this video. Note: check that you are using the correct link.",
+        notRecipeImage: nl
+            ? "De AI kon geen recept of voedsel herkennen in de geüploade media. Probeer het met specifiekere kookfoto's."
+            : "The AI could not recognize a recipe or food in the uploaded media. Try with more specific cooking photos.",
+        aiFailed: nl
+            ? "AI-extractie mislukt. Controleer GEMINI_API_KEY, quota en GEMINI_MODEL."
+            : "AI extraction failed. Check GEMINI_API_KEY, quota, and GEMINI_MODEL.",
+    };
+}
 
 /** Override with GEMINI_MODEL. Default: gemini-3.5-flash (2.5 is capacity-limited / retiring Oct 2026). */
 export function getGeminiModel(): string {
@@ -447,6 +461,7 @@ async function generateContentWithRetry(
 }
 
 function formatAiError(context: string, e: unknown): Error {
+    const ERR = getErr();
     const raw = e instanceof Error ? e.message : String(e);
     console.error(`[ERROR] [Gemini] ${context} (model=${getGeminiModel()}):`, e);
     if (e instanceof Error && (e.message === ERR.notRecipeText || e.message === ERR.notRecipeVideo || e.message === ERR.notRecipeImage || e.message === ERR.missingGeminiEnv || e.message === ERR.videoFailed)) {
@@ -456,6 +471,7 @@ function formatAiError(context: string, e: unknown): Error {
 }
 
 export async function extractRecipeDataAI(text: string): Promise<ExtractedData> {
+    const ERR = getErr();
     if (!process.env.GEMINI_API_KEY) {
         throw new Error(ERR.missingGeminiEnv);
     }
@@ -506,7 +522,7 @@ export async function extractRecipeDataAI(text: string): Promise<ExtractedData> 
         return { isRecipe: parsed.isRecipe, title, description, tags, ingredients, steps, portions, prepTimeMinutes, cookTimeMinutes };
     } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
-        const filterWord = isNL ? "gefilterd" : "filtered";
+        const filterWord = isNL() ? "gefilterd" : "filtered";
         if (msg.toLowerCase().includes(filterWord)) {
             throw e;
         }
@@ -515,6 +531,7 @@ export async function extractRecipeDataAI(text: string): Promise<ExtractedData> 
 }
 
 export async function extractRecipeDataFromVideo(videoPath: string, fallbackText: string): Promise<ExtractedData> {
+    const ERR = getErr();
     if (!process.env.GEMINI_API_KEY) {
         throw new Error(ERR.missingGeminiEnv);
     }
@@ -589,7 +606,7 @@ export async function extractRecipeDataFromVideo(videoPath: string, fallbackText
         };
     } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
-        const recipeWord = isNL ? "geen recept" : "no recipe";
+        const recipeWord = isNL() ? "geen recept" : "no recipe";
         if (msg.toLowerCase().includes(recipeWord)) {
             throw e;
         }
@@ -610,6 +627,7 @@ export async function extractRecipeDataFromVideo(videoPath: string, fallbackText
 }
 
 export async function extractRecipeDataFromImages(imagePaths: string[], fallbackText: string): Promise<ExtractedData> {
+    const ERR = getErr();
     if (!process.env.GEMINI_API_KEY) {
         throw new Error(ERR.missingGeminiEnv);
     }
@@ -698,7 +716,7 @@ export async function extractRecipeDataFromImages(imagePaths: string[], fallback
         };
     } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
-        const recipeWord = isNL ? "geen recept of voedsel" : "could not recognize a recipe";
+        const recipeWord = isNL() ? "geen recept of voedsel" : "could not recognize a recipe";
         if (msg.toLowerCase().includes(recipeWord)) {
             throw e;
         }
