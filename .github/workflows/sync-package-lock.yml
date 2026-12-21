@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: sync-package-lock
+  cancel-in-progress: false
+
 jobs:
   sync-lockfile:
     runs-on: ubuntu-latest
@@ -32,4 +36,5 @@ jobs:
           git diff --quiet package-lock.json && exit 0
           git add package-lock.json
           git commit -m "chore(deps): sync package-lock.json for Snyk [skip ci]"
-          git push
+          git pull --rebase origin main
+          git push origin main
