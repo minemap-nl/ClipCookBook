@@ -1,0 +1,30 @@
+name: Sync package-lock.json for Snyk
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "package.json"
+      - "bun.lock"
+
+permissions:
+  contents: write
+
+jobs:
+  sync-lockfile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Regenerate package-lock.json
+        run: npm install --package-lock-only --ignore-scripts
+      - name: Commit updated package-lock.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git diff --quiet package-lock.json && exit 0
+          git add package-lock.json
+          git commit -m "chore(deps): sync package-lock.json for Snyk [skip ci]"
+          git push
