@@ -5,7 +5,7 @@
   ],
   "timezone": "Europe/Amsterdam",
   "schedule": [
-    "after 8am and before 10am on Saturday"
+    "after 9am and before 7pm on Saturday"
   ],
   "semanticCommits": "enabled",
   "semanticCommitType": "chore",
@@ -77,9 +77,6 @@
       "groupSlug": "runtime-patches",
       "semanticCommitType": "chore",
       "semanticCommitScope": "deps-runtime",
-      "schedule": [
-        "after 8am and before 10am on Saturday"
-      ],
       "automerge": true,
       "automergeType": "pr"
     },
@@ -98,9 +95,6 @@
       "groupSlug": "dev-tooling",
       "semanticCommitType": "chore",
       "semanticCommitScope": "deps-dev",
-      "schedule": [
-        "after 8am and before 10am on Saturday"
-      ],
       "automerge": true,
       "automergeType": "pr"
     },
@@ -117,9 +111,6 @@
       "groupSlug": "dev-tooling",
       "semanticCommitType": "chore",
       "semanticCommitScope": "deps-dev",
-      "schedule": [
-        "after 8am and before 10am on Saturday"
-      ],
       "automerge": true,
       "automergeType": "pr"
     },
@@ -138,9 +129,6 @@
       "groupSlug": "runtime-minor",
       "semanticCommitType": "chore",
       "semanticCommitScope": "deps-minor",
-      "schedule": [
-        "after 8am and before 10am on Saturday"
-      ],
       "automerge": false
     }
   ]
