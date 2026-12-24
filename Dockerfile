@@ -12,7 +12,7 @@ WORKDIR /app
 
 # Copy dependency graphs and install with bun
 COPY package.json bun.lock* ./
-COPY --from=oven/bun:1.4-alpine /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=oven/bun:1.5-alpine /usr/local/bin/bun /usr/local/bin/bun
 RUN --mount=type=cache,target=/root/.bun/install/cache \
     for i in 1 2 3 4 5; do \
       bun install && break; \
@@ -26,8 +26,8 @@ RUN npm rebuild better-sqlite3 \
 
 # Rebuild the source code
 FROM base AS builder
-COPY --from=oven/bun:1.4-alpine /usr/local/bin/bun /usr/local/bin/bun
-COPY --from=oven/bun:1.4-alpine /usr/local/bin/bunx /usr/local/bin/bunx
+COPY --from=oven/bun:1.5-alpine /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=oven/bun:1.5-alpine /usr/local/bin/bunx /usr/local/bin/bunx
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -42,7 +42,7 @@ RUN bun run build
 
 # Isolated stage: production node_modules, then strip build-only / wrong-arch bulk
 FROM base AS runtime-deps
-COPY --from=oven/bun:1.4-alpine /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=oven/bun:1.5-alpine /usr/local/bin/bun /usr/local/bin/bun
 RUN apk add --no-cache openssl python3
 WORKDIR /runtime-deps
 COPY package.json bun.lock ./
