@@ -42,6 +42,9 @@ jobs:
           startsWith(github.event.head_commit.message, 'chore(deps-runtime)')
         )
       )
+    concurrency:
+      group: release
+      cancel-in-progress: false
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -50,27 +53,34 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'rebuild-existing-tag' && inputs.tag || github.ref }}
 
-      - name: Bepaal versienummer (NexoShare vX.YY.ZZ tag + geldige SemVer voor package.json)
+      - name: Bepaal versienummer
         id: versioning
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
 
-          MODE="${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'release-patch' }}"
+          MODE="release-patch"
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            MODE="${INPUT_MODE}"
+          fi
 
           if [ "$MODE" = "rebuild-existing-tag" ]; then
-            RAW_TAG="${{ inputs.tag }}"
-            RAW_TAG="${RAW_TAG#v}"
+            if ! printf '%s' "${INPUT_TAG}" | grep -Eq '^v?\.?[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
+              echo "Ongeldige tag: ${INPUT_TAG}" >&2
+              exit 1
+            fi
+            RAW_TAG="${INPUT_TAG#v}"
             RAW_TAG="${RAW_TAG#.}"
             NEW_TAG="v${RAW_TAG}"
-            IFS='.' read -r MAJOR FEATURE PATCH <<< "${RAW_TAG}"
-            NEW_SEMVER="$((10#${MAJOR:-2})).$((10#${FEATURE:-0})).$((10#${PATCH:-0}))"
-            echo "Handmatige rebuild van bestaande tag: $NEW_TAG (semver=$NEW_SEMVER)"
+            echo "Handmatige rebuild van bestaande tag: $NEW_TAG"
           elif [ "$MODE" = "dry-run-build" ]; then
             NEW_TAG="test-build"
-            NEW_SEMVER="0.0.0-test"
             echo "Dry-run build (geen push naar GHCR)"
           else
-            # Ondersteun zowel 3-delige NexoShare tags (v2.00.01) als legacy 2-delige tags (v1.16)
+            # Ondersteun zowel 3-delige tags (v2.00.01) als legacy 2-delige tags (v1.16)
             LATEST_TAG=$(git tag -l 'v*' --sort=-v:refname | grep -E '^v\.?[0-9]+\.[0-9]+(\.[0-9]+)?$' | head -n1 || true)
             if [ -z "${LATEST_TAG}" ]; then
               LATEST_TAG="v2.00.00"
@@ -96,12 +106,10 @@ jobs:
             fi
 
             NEW_TAG=$(printf "v%d.%02d.%02d" "$MAJOR" "$FEATURE" "$PATCH")
-            NEW_SEMVER="${MAJOR}.${FEATURE}.${PATCH}"
-            echo "Nieuwe release tag: $NEW_TAG (package.json semver: $NEW_SEMVER)"
+            echo "Nieuwe release tag: $NEW_TAG"
           fi
 
           echo "NEW_TAG=$NEW_TAG" >> "$GITHUB_ENV"
-          echo "NEW_SEMVER=$NEW_SEMVER" >> "$GITHUB_ENV"
 
           if [ "$MODE" = "dry-run-build" ]; then
             echo "PUSH_IMAGE=false" >> "$GITHUB_ENV"
@@ -113,38 +121,6 @@ jobs:
             echo "PUSH_IMAGE=true" >> "$GITHUB_ENV"
             echo "CREATE_RELEASE=true" >> "$GITHUB_ENV"
           fi
-
-      - name: Sync package.json version
-        if: env.CREATE_RELEASE == 'true'
-        run: |
-          set -euo pipefail
-          tmp=$(mktemp)
-          jq --arg v "$NEW_SEMVER" '.version = $v' package.json > "$tmp"
-          mv "$tmp" package.json
-
-      - name: Commit version bump (if changed)
-        if: env.CREATE_RELEASE == 'true'
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json
-          if git diff --staged --quiet; then
-            echo "Geen version-wijzigingen om te committen"
-          else
-            git commit -m "chore(release): ${NEW_TAG}"
-            git push
-          fi
-
-      - name: Genereer GitHub Release
-        if: env.CREATE_RELEASE == 'true'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release create "${NEW_TAG}" \
-            --generate-notes \
-            --title "ClipCookBook ${NEW_TAG}" \
-            --notes "Automatic security/patch release (${NEW_TAG})."
 
       - name: Log in to GHCR
         if: env.PUSH_IMAGE == 'true'
@@ -188,7 +164,19 @@ jobs:
           cache-from: type=gha
           tags: |
             ghcr.io/${{ env.REPO }}:${{ env.NEW_TAG }}
-            ghcr.io/${{ env.REPO }}:latest
+            ${{ env.CREATE_RELEASE == 'true' && format('ghcr.io/{0}:latest', env.REPO) || '' }}
+
+      # Pas na een geslaagde build: zo ontstaat er nooit een tag zonder image.
+      - name: Genereer GitHub Release
+        if: env.CREATE_RELEASE == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${NEW_TAG}" \
+            --target "${GITHUB_SHA}" \
+            --title "ClipCookBook ${NEW_TAG}" \
+            --notes "Automatic security/patch release (${NEW_TAG})." \
+            --generate-notes
 
       - name: Make GHCR package public
         if: env.PUSH_IMAGE == 'true'
