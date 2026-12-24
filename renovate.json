@@ -32,36 +32,6 @@
   },
   "packageRules": [
     {
-      "description": "Keep all Prisma packages aligned in a single PR and wait for stable releases (ignore 8.0.0-rc.*)",
-      "matchPackageNames": [
-        "prisma",
-        "/^@prisma\\//"
-      ],
-      "groupName": "prisma",
-      "ignoreUnstable": true
-    },
-    {
-      "description": "Keep effect on v3.x while on Prisma 7 (effect@4 breaks Prisma 7 CLI)",
-      "matchPackageNames": [
-        "effect"
-      ],
-      "allowedVersions": "<4"
-    },
-    {
-      "description": "Keep TypeScript on v5.x until ready to upgrade",
-      "matchPackageNames": [
-        "typescript"
-      ],
-      "allowedVersions": "<6"
-    },
-    {
-      "description": "Keep undici on v7.x to avoid conflicting Node/Next peer ranges",
-      "matchPackageNames": [
-        "undici"
-      ],
-      "allowedVersions": "<8"
-    },
-    {
       "description": "Safe weekly runtime patch & Dockerfile base image updates: automerge + trigger GHCR Docker release",
       "matchFileNames": [
         "package.json",
@@ -69,6 +39,7 @@
       ],
       "matchDepTypes": [
         "dependencies",
+        "overrides",
         "final",
         "stage"
       ],
@@ -123,7 +94,8 @@
         "package.json"
       ],
       "matchDepTypes": [
-        "dependencies"
+        "dependencies",
+        "overrides"
       ],
       "matchUpdateTypes": [
         "minor"
@@ -133,6 +105,50 @@
       "semanticCommitType": "chore",
       "semanticCommitScope": "deps-minor",
       "automerge": false
+    },
+    {
+      "description": "Group major GitHub Actions updates into one manual PR",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "github-actions (major)",
+      "groupSlug": "github-actions-major",
+      "automerge": false
+    },
+    {
+      "description": "Keep all Prisma packages aligned in a single PR and wait for stable releases (ignore 8.0.0-rc.*)",
+      "matchPackageNames": [
+        "prisma",
+        "/^@prisma\\//"
+      ],
+      "groupName": "prisma",
+      "groupSlug": "prisma",
+      "ignoreUnstable": true,
+      "automerge": false
+    },
+    {
+      "description": "Keep effect on v3.x while on Prisma 7 (effect@4 breaks Prisma 7 CLI)",
+      "matchPackageNames": [
+        "effect"
+      ],
+      "allowedVersions": "<4"
+    },
+    {
+      "description": "Keep TypeScript on v5.x until ready to upgrade",
+      "matchPackageNames": [
+        "typescript"
+      ],
+      "allowedVersions": "<6"
+    },
+    {
+      "description": "Keep undici on v7.x to avoid conflicting Node/Next peer ranges",
+      "matchPackageNames": [
+        "undici"
+      ],
+      "allowedVersions": "<8"
     }
   ]
 }
