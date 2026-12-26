@@ -13,7 +13,7 @@
         "dotenv": "^18.0.10",
         "jsdom": "^31.2.0",
         "next": "16.5.3",
-        "nodemailer": "^10.6.6",
+        "nodemailer": "^11.0.0",
         "prisma": "^7.10.1",
         "react": "19.3.1",
         "react-dom": "19.3.1",
@@ -1017,7 +1017,7 @@
 
     "node-releases": ["node-releases@2.0.60", "", {}, "sha512-OmO8+GM1JUZqXET720VrJCwkjUCXmCMQm0Z3UDDRbfNLHS4NEAvY60j5jiFv0tkKw2PNNlqOLhahVmwJIOLDIQ=="],
 
-    "nodemailer": ["nodemailer@10.6.6", "", {}, "sha512-ExGtgSByaI7csV6iLLlyFGMRo8c9xvVR+p8zvnguI4/ndjIHpAiSlA3mK7G6GGzl6IkCUvdt2ibUnf4SBDOHoA=="],
+    "nodemailer": ["nodemailer@11.4.0", "", {}, "sha512-QBKGdTjfrPZQaqVYiq8fORsH4/kDb3gSoYtARkD0RPTP51OXm1eZdWW1lBapbTpHWq5vQrrL7vj60O3fYZzUSw=="],
 
     "npm-run-path": ["npm-run-path@4.0.1", "", { "dependencies": { "path-key": "^3.0.0" } }, "sha512-S48WzZW777zhNIrn7gxOlISNAqi9ZC/uQFnRdbeIHhZhCA6UqpkOT8T1G7BvfdgP4Er8gF4sUbaS0i7QvIfCWw=="],
 
